@@ -30,10 +30,22 @@ export const ELEMENT_KINDS = [
   "timeline",
   "pie",
   "compare",
+  "wave",
+  "gauge",
+  "equation",
+  "field",
+  "network",
+  "race",
+  "machine",
+  "solar",
+  "spectrum",
+  "sim",
+  "diagram",
+  "algo",
 ] as const;
 
 /** Things that connect two elements. */
-export const CONNECTOR_KINDS = ["arrow", "line"] as const;
+export const CONNECTOR_KINDS = ["arrow", "line", "stream", "beam"] as const;
 
 /** Things drawn on top of an existing element. */
 export const ANNOTATION_KINDS = [
@@ -45,10 +57,34 @@ export const ANNOTATION_KINDS = [
   "callout",
   "trace",
   "pulse",
+  "spotlight",
 ] as const;
 
-/** Things that make an existing element move (demonstrations). */
-export const MOTION_KINDS = ["orbit", "spin", "swing", "move", "vibrate", "grow"] as const;
+/** Things that make an existing element move or transform (demonstrations). */
+export const MOTION_KINDS = [
+  "orbit",
+  "spin",
+  "swing",
+  "move",
+  "vibrate",
+  "grow",
+  "bounce",
+  "float",
+  "breathe",
+  "shake",
+  "collide",
+  "spiral_in",
+  "launch",
+  "morph",
+  "fade_out",
+  "attract",
+  "repel",
+  "zoom_pop",
+  "wave_ride",
+  "explode_apart",
+  "flip_card",
+  "pulse_glow",
+] as const;
 
 export const ACTION_KINDS = [
   ...ELEMENT_KINDS,

@@ -19,6 +19,10 @@ export interface SketchShape {
   color: Color | null;
   /** Closed shapes can be filled. */
   closed: boolean;
+  /** Dashed stroke (e.g. rays, hidden lines, symmetry axes). */
+  dashed?: boolean;
+  /** Relative stroke weight: thin, normal, or thick. */
+  weight?: "thin" | "normal" | "thick";
   /** A small label instead of a shape. */
   text?: { x: number; y: number; words: string; size: number };
   /** An arrow head at the end of an open line. */
@@ -196,22 +200,25 @@ export function parseShape(item: string, box: SketchBox): SketchShape | null {
   const words = item.trim().replace(/,/g, " ").split(/\s+/);
   let fill: SketchShape["fill"] = "none";
   let color: Color | null = null;
+  let dashed = false;
+  let weight: SketchShape["weight"] = "normal";
   // Leading modifiers, in any order.
   for (;;) {
     const w = words[0]?.toLowerCase();
     if (w === "fill" || w === "filled" || w === "hatch") fill = "hatch";
     else if (w === "solid") fill = "solid";
     else if (w && (COLORS as readonly string[]).includes(w)) color = w as Color;
-    else if (w === "dash" || w === "dashed" || w === "thin") {
-      /* accepted, drawn as a normal line */
-    } else break;
+    else if (w === "dash" || w === "dashed" || w === "dotted") dashed = true;
+    else if (w === "thin") weight = "thin";
+    else if (w === "thick" || w === "bold") weight = "thick";
+    else break;
     words.shift();
   }
   const kind = words.shift()?.toLowerCase();
   if (!kind) return null;
   const { s, P } = mapper(box);
   const n = words.map(num);
-  const base = { fill, color };
+  const base = { fill, color, ...(dashed ? { dashed: true } : {}), ...(weight !== "normal" ? { weight } : {}) };
 
   switch (kind) {
     case "circle":
@@ -229,6 +236,48 @@ export function parseShape(item: string, box: SketchBox): SketchShape | null {
       if (bad(x, y, w, h) || w <= 0 || h <= 0) return null;
       const pts = [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)];
       return { ...base, d: `M${pts.map((p) => `${f(p[0])} ${f(p[1])}`).join(" L")} Z`, trail: [...pts, pts[0]], closed: true };
+    }
+    case "triangle": {
+      const [x1, y1, x2, y2, x3, y3] = n;
+      if (bad(x1, y1, x2, y2, x3, y3)) return null;
+      const pts = [P(x1, y1), P(x2, y2), P(x3, y3)];
+      return { ...base, d: `M${pts.map((p) => `${f(p[0])} ${f(p[1])}`).join(" L")} Z`, trail: [...pts, pts[0]], closed: true };
+    }
+    case "diamond": {
+      const [cx, cy, rx] = n;
+      const ry = Number.isFinite(n[3]) ? n[3] : rx;
+      if (bad(cx, cy, rx, ry) || rx <= 0 || ry <= 0) return null;
+      const pts = [P(cx, cy - ry), P(cx + rx, cy), P(cx, cy + ry), P(cx - rx, cy)];
+      return { ...base, d: `M${pts.map((p) => `${f(p[0])} ${f(p[1])}`).join(" L")} Z`, trail: [...pts, pts[0]], closed: true };
+    }
+    case "star": {
+      const [cx, cy, r] = n;
+      if (bad(cx, cy, r) || r <= 0) return null;
+      const inner = r * 0.42;
+      const pts: Pt[] = Array.from({ length: 10 }, (_, i) => {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rad = i % 2 === 0 ? r : inner;
+        return P(cx + rad * Math.cos(ang), cy + rad * Math.sin(ang));
+      });
+      return { ...base, d: `M${pts.map((p) => `${f(p[0])} ${f(p[1])}`).join(" L")} Z`, trail: [...pts, pts[0]], closed: true };
+    }
+    case "wave": {
+      const [x1, y1, x2, y2] = n;
+      if (bad(x1, y1, x2, y2)) return null;
+      const cycles = Number.isFinite(n[4]) && n[4] > 0 ? Math.min(8, n[4]) : 3;
+      const amp = Number.isFinite(n[5]) && n[5] > 0 ? Math.min(30, n[5]) : 8;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const steps = Math.max(18, Math.round(cycles * 12));
+      const pts: Pt[] = Array.from({ length: steps + 1 }, (_, i) => {
+        const u = i / steps;
+        const off = Math.sin(u * cycles * Math.PI * 2) * amp;
+        return P(x1 + dx * u + nx * off, y1 + dy * u + ny * off);
+      });
+      return { ...base, d: smoothPath(pts), trail: pts, closed: false };
     }
     case "dot": {
       const [x, y] = n;

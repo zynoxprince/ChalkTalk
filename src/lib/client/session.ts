@@ -152,7 +152,10 @@ const friendly = (e: unknown) => (isNetworkError(e) ? "The connection dropped wh
 
 const SCENE_ESTIMATE = { intro: 12, chapter: 32, recap: 14 };
 
+let sessionSeq = 0;
+
 export class LessonSession {
+  readonly id = `s-${++sessionSeq}`;
   readonly player: LessonPlayer;
   private ctx: AudioContext | null;
   private audio = new Map<string, AudioInfo>();
@@ -169,6 +172,8 @@ export class LessonSession {
   /** The speech provider said it's unavailable: stop asking, use the browser voice. */
   private ttsDown = false;
   private narrator: BrowserNarrator | null;
+  private lastOrder = -1;
+  private unsubPlayer: (() => void) | null = null;
   state: SessionState;
 
   constructor(opts: { topic: string; level: Level; ctx: AudioContext | null; source?: "live" | "sample"; autoplay?: boolean }) {
@@ -176,6 +181,14 @@ export class LessonSession {
     this.autoplay = !!opts.autoplay;
     this.narrator = BrowserNarrator.create();
     this.player = new LessonPlayer({ ctx: opts.ctx, narrator: this.narrator });
+    // Reprioritize queued TTS fetches immediately whenever the learner seeks to a different line/chapter.
+    this.unsubPlayer = this.player.subscribe(() => {
+      const ord = this.playheadOrder();
+      if (ord !== this.lastOrder) {
+        this.lastOrder = ord;
+        if (this.queued.length) this.pump();
+      }
+    });
     this.state = {
       phase: "planning",
       error: null,
@@ -213,6 +226,8 @@ export class LessonSession {
 
   dispose() {
     this.disposed = true;
+    this.unsubPlayer?.();
+    this.unsubPlayer = null;
     this.aborter.abort();
     this.player.dispose();
     this.listeners.clear();
@@ -513,7 +528,7 @@ export class LessonSession {
 
   private pump() {
     if (this.disposed) return;
-    const base = this.audioBase ? 6 : 5;
+    const base = this.audioBase ? 8 : 6;
     const max = base + 3;
     this.queued.sort((a, b) => a.order - b.order);
     // The next two lines to be heard (from the playhead on) are urgent.
@@ -652,11 +667,23 @@ export interface AnswerPlayback {
   player: LessonPlayer;
   timeline: Timeline;
   ready: Promise<void>;
+  dispose: () => void;
 }
 
 /** Voices an answer scene and builds its own small timeline drawn over `base`. */
-export function playAnswer(scene: Scene, base: BoardElement[], ctx: AudioContext | null, onUpdate: (tl: Timeline) => void, narrator: BrowserNarrator | null = null): AnswerPlayback {
+export function playAnswer(
+  scene: Scene,
+  base: BoardElement[],
+  ctx: AudioContext | null,
+  onUpdate: (tl: Timeline) => void,
+  narrator: BrowserNarrator | null = null,
+  opts: { rate?: number; muted?: boolean } = {},
+): AnswerPlayback {
   const player = new LessonPlayer({ ctx, narrator });
+  if (opts.rate) player.setPlaybackRate(opts.rate);
+  if (opts.muted) player.setMuted(true);
+  const aborter = new AbortController();
+  let disposed = false;
   const audio = new Map<string, AudioInfo>();
   const inputs: SceneInput[] = [{ scene, base, showTitle: base.length === 0 }];
   let timeline = compileTimeline(inputs, audio, { complete: false });
@@ -666,14 +693,17 @@ export function playAnswer(scene: Scene, base: BoardElement[], ctx: AudioContext
     scene.segments.map(async (seg) => {
       try {
         if (!ctx) throw new Error("no audio");
-        const res = await fetch(`/api/tts?t=${encodeURIComponent(seg.narration)}&s=${encodeURIComponent(seg.sig)}&f=mp3`);
+        const res = await fetch(`/api/tts?t=${encodeURIComponent(seg.narration)}&s=${encodeURIComponent(seg.sig)}&f=mp3`, { signal: aborter.signal });
         if (!res.ok) throw new Error("voice failed");
         const buffer = await toAudioBuffer(ctx, res, await res.arrayBuffer());
+        if (disposed) return;
         audio.set(seg.id, { duration: buffer.duration, ok: true });
         player.setAudio(seg.id, buffer);
-      } catch {
+      } catch (e) {
+        if (disposed || (e as Error).name === "AbortError") return;
         audio.set(seg.id, { duration: estimateDuration(seg.narration), ok: false });
       }
+      if (disposed) return;
       timeline = compileTimeline(inputs, audio, { complete: audio.size === scene.segments.length });
       player.setTimeline(timeline);
       onUpdate(timeline);
@@ -686,5 +716,10 @@ export function playAnswer(scene: Scene, base: BoardElement[], ctx: AudioContext
       return timeline;
     },
     ready,
+    dispose() {
+      disposed = true;
+      aborter.abort();
+      player.dispose();
+    },
   };
 }

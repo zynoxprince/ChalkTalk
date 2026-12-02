@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { THEME_ORDER, type BoardTheme } from "@/lib/board/themes";
 import { LessonSession } from "@/lib/client/session";
 import type { Level } from "@/lib/lesson/schema";
 import type { SampleInfo, SavedLesson } from "@/lib/lesson/saved";
@@ -9,12 +10,60 @@ import { Landing } from "./Landing";
 import { LessonView } from "./LessonView";
 
 const noopSubscribe = () => () => {};
+const THEME_KEY = "chalktalk.theme";
+const RECENT_KEY = "chalktalk.recent";
+
+function loadTheme(): BoardTheme {
+  if (typeof window === "undefined") return "paper";
+  try {
+    const v = window.localStorage.getItem(THEME_KEY) as BoardTheme | null;
+    return v && THEME_ORDER.includes(v) ? v : "paper";
+  } catch {
+    return "paper";
+  }
+}
+
+function loadRecent(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string").slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecent(topic: string, prev: string[]): string[] {
+  const next = [topic, ...prev.filter((t) => t.toLowerCase() !== topic.toLowerCase())].slice(0, 6);
+  try {
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore storage errors */
+  }
+  return next;
+}
 
 /** Top-level client app: the landing chat, or a lesson. */
 export function ChalkTalkApp({ samples }: { samples: SampleInfo[] }) {
   const [session, setSession] = useState<LessonSession | null>(null);
+  const [theme, setTheme] = useState<BoardTheme>(loadTheme);
+  const [recent, setRecent] = useState<string[]>(loadRecent);
   const ctx = useRef<AudioContext | null>(null);
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
+
+  const selectTheme = (next: BoardTheme) => {
+    setTheme(next);
+    try {
+      window.localStorage.setItem(THEME_KEY, next);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const cycleTheme = () => {
+    const next = THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length];
+    selectTheme(next);
+  };
 
   const audio = () => {
     if (!ctx.current) ctx.current = createAudioContext();
@@ -32,6 +81,7 @@ export function ChalkTalkApp({ samples }: { samples: SampleInfo[] }) {
   const startLive = (topic: string, level: Level) => {
     const c = audio();
     void unlockAudio(c);
+    setRecent((prev) => saveRecent(topic, prev));
     const s = new LessonSession({ topic, level, ctx: c, autoplay: true });
     replace(s);
     window.history.pushState(null, "", `/?topic=${encodeURIComponent(topic)}&level=${level}`);
@@ -80,6 +130,29 @@ export function ChalkTalkApp({ samples }: { samples: SampleInfo[] }) {
   }, []);
 
   if (!mounted) return <div className="min-h-dvh" />;
-  if (session) return <LessonView key={session.state.topic + session.state.source} session={session} onHome={home} onNewLesson={(t) => startLive(t, session.state.level)} />;
-  return <Landing initialTopic={initialTopic} samples={samples} onStart={startLive} onSample={(slug) => openSample(slug, true)} />;
+  if (session) {
+    return (
+      <LessonView
+        key={session.id}
+        session={session}
+        theme={theme}
+        onSelectTheme={selectTheme}
+        onCycleTheme={cycleTheme}
+        onHome={home}
+        onNewLesson={(t) => startLive(t, session.state.level)}
+      />
+    );
+  }
+  return (
+    <Landing
+      initialTopic={initialTopic}
+      samples={samples}
+      recent={recent}
+      theme={theme}
+      onSelectTheme={selectTheme}
+      onCycleTheme={cycleTheme}
+      onStart={startLive}
+      onSample={(slug) => openSample(slug, true)}
+    />
+  );
 }

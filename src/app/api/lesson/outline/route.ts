@@ -7,7 +7,7 @@ import { OutlineRequest } from "@/lib/server/requests";
 export const maxDuration = 60;
 
 /** Longest we'll hold the intro for a slow hook once the plan is ready. */
-const HOOK_GRACE_MS = 2500;
+const HOOK_GRACE_MS = 1600;
 
 /**
  * Step 1, streamed as NDJSON as soon as each piece is useful:
@@ -52,7 +52,8 @@ export const POST = handle(async (req) => {
       const planP = streamPlan(topic, level, {
         onOutline: (o) => resolveOutline(o),
         onSegment: (segment) => sendChapter({ segment }),
-        onNarration: (voice) => sendChapter({ voice }),
+        // Stream voice prefetch immediately so the browser starts TTS without waiting for intro/hook grace.
+        onNarration: (voice) => send({ voice }),
       });
       planP.catch(() => {}); // handled below
 

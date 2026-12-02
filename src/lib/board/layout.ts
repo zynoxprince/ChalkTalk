@@ -54,6 +54,8 @@ export type Part =
       trail?: Pt[];
       /** Stays put while the drawing swings or spins (the beam a pendulum hangs from). */
       fixed?: boolean;
+      /** Dashed stroke (e.g. rays, hidden lines, axes). */
+      dashed?: boolean;
     }
   | {
       type: "fill";
@@ -114,8 +116,22 @@ export type Part =
     }
   /** A pie wedge sweeping open from a0 to a1 (radians, clockwise from 12 o'clock). */
   | { type: "wedge"; cx: number; cy: number; r: number; a0: number; a1: number; color: string; tint: string; a: number; b: number }
-  /** Particles bouncing around a box; positions are a function of time. */
-  | { type: "particles"; x: number; y: number; w: number; h: number; n: number; speed: number; r: number; color: string; seed: number; a: number; b: number }
+  /** Particles moving inside a box; positions are a pure function of time. */
+  | {
+      type: "particles";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      n: number;
+      speed: number;
+      r: number;
+      color: string;
+      seed: number;
+      mode: "bounce" | "flow-right" | "flow-left" | "orbit" | "explode";
+      a: number;
+      b: number;
+    }
   /** A number that counts up from zero as it's written. */
   | {
       type: "count";
@@ -127,6 +143,229 @@ export type Part =
       weight: number;
       text: string;
       num: NumberParts | null;
+      a: number;
+      b: number;
+    }
+  /** A live propagating or standing sine wave inside a frame. */
+  | {
+      type: "wave";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      cycles: number;
+      amp: number;
+      speed: number;
+      standing: boolean;
+      color: string;
+      tint: string;
+      a: number;
+      b: number;
+    }
+  /** An animated semicircular gauge/dial whose needle sweeps to a target reading. */
+  | {
+      type: "gauge";
+      cx: number;
+      cy: number;
+      r: number;
+      fraction: number;
+      display: string;
+      minLabel: string;
+      maxLabel: string;
+      color: string;
+      tint: string;
+      wash: string;
+      num: NumberParts | null;
+      a: number;
+      b: number;
+    }
+  /** Softly dims the board outside an illuminated focus ellipse. */
+  | { type: "spotlight"; cx: number; cy: number; rx: number; ry: number; color: string; a: number; b: number }
+  /** A luminous bead, live sliding tangent line, or animated Riemann integral sweeping along a finished plot curve. */
+  | { type: "tracer"; trail: Pt[]; color: string; axisY?: number; mode?: "bead" | "tangent" | "area"; a: number; b: number }
+  /** Endless continuous stream of glowing packets, icons, or tokens along a path. */
+  | {
+      type: "stream";
+      trail: Pt[];
+      count: number;
+      speed: number;
+      color: string;
+      wash: string;
+      icon: IconNode | null;
+      label: string | null;
+      a: number;
+      b: number;
+    }
+  /** A dramatic luminous laser / light / gravity wavefront racing along a route. */
+  | {
+      type: "beam";
+      trail: Pt[];
+      color: string;
+      tint: string;
+      speed: number;
+      wavy: boolean;
+      a: number;
+      b: number;
+    }
+  /** Live animated physical field (spacetime, ripples, rays, magnetic, blackhole, prism, interference, vector_field). */
+  | {
+      type: "field";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      mode: "spacetime" | "ripples" | "rays" | "magnetic" | "blackhole" | "prism" | "interference" | "vector_field";
+      color: string;
+      tint: string;
+      a: number;
+      b: number;
+    }
+  /** Live animated multi-layer neural/graph network with pulsing signal propagation. */
+  | {
+      type: "network";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      layers: { label: string; count: number }[];
+      color: string;
+      tint: string;
+      wash: string;
+      a: number;
+      b: number;
+    }
+  /** Live animated side-by-side speed comparison race tracks. */
+  | {
+      type: "race";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      lanes: { label: string; value: number; display: string; color: string }[];
+      max: number;
+      a: number;
+      b: number;
+    }
+  /** Live animated Input -> Processor -> Output machine with conveyors, spinning gears & transforming tokens. */
+  | {
+      type: "machine";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      title: string;
+      inputs: string[];
+      outputs: string[];
+      color: string;
+      tint: string;
+      wash: string;
+      a: number;
+      b: number;
+    }
+  /** Live multi-body Keplerian orbital simulation with trails & depth scaling. */
+  | {
+      type: "solar";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      centerLabel: string;
+      bodies: { label: string; color: string }[];
+      mode: "normal" | "fast" | "elliptical" | "disappear";
+      color: string;
+      a: number;
+      b: number;
+    }
+  /** Live continuous spectrum / scale bar with chirp wave & sliding glowing indicator beacon. */
+  | {
+      type: "spectrum";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      bands: string[];
+      highlight: number;
+      color: string;
+      a: number;
+      b: number;
+    }
+  /** Unified 60fps interactive textbook simulator (18 physics, math, economics & biology simulations). */
+  | {
+      type: "sim";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      mode:
+        | "chain_reaction"
+        | "immune"
+        | "circuit"
+        | "fluid"
+        | "grid_warp"
+        | "pendulum_wave"
+        | "doppler"
+        | "diffusion"
+        | "gravity_well"
+        | "ecosystem"
+        | "dna_replication"
+        | "blackhole_lensing"
+        | "photosynthesis"
+        | "supply_demand"
+        | "sound_longitudinal"
+        | "double_slit"
+        | "tectonics"
+        | "neural_backprop"
+        | "mitosis"
+        | "atom_orbitals"
+        | "rocket_staging"
+        | "encryption"
+        | "heart_pump"
+        | "greenhouse"
+        | "blockchain";
+      color: string;
+      tint: string;
+      wash: string;
+      a: number;
+      b: number;
+    }
+  /** Layered cross-section cutaway sphere/rings OR 3D isometric floating stack diagram. */
+  | {
+      type: "diagram";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      mode: "concentric" | "stack";
+      layers: string[];
+      color: string;
+      tint: string;
+      wash: string;
+      a: number;
+      b: number;
+    }
+  /** Live algorithm, data-structure, or LLM Transformer self-attention visualizer. */
+  | {
+      type: "algo";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      mode: "sort" | "search" | "attention" | "queue" | "tree";
+      items: string[];
+      color: string;
+      tint: string;
+      wash: string;
+      a: number;
+      b: number;
+    }
+  /** 3Blue1Brown-style color-coded mathematical formula line. */
+  | {
+      type: "formula";
+      x: number;
+      y: number;
+      size: number;
+      text: string;
+      color: string;
       a: number;
       b: number;
     };
@@ -149,7 +388,21 @@ export interface BoardElement {
   transient: boolean;
   /** Scales in with a little bounce as it appears. */
   pop?: boolean;
-  /** Keeps moving after it's drawn (flowing arrows), so it needs the clock. */
+  /** Lands with a playful sticky-note tilt settle. */
+  noteTilt?: boolean;
+  /** Smooth motion-graphics slide-in choreography on entrance. */
+  slideIn?: "up" | "left" | "right";
+  /** Canonical Lucide icon name (drives automatic semantic procedural animations). */
+  iconName?: string;
+  /** Canonical ink color for semantic icon effects. */
+  iconColor?: string;
+  /** Large hero drawing that gently breathes/floats when idle. */
+  gentleFloat?: boolean;
+  /** Sequential shimmer wave across flow/cycle nodes after drawing finishes. */
+  flowPulse?: { index: number; total: number; period: number };
+  /** Crisp celebratory sparkle burst on arrival (ticks, key numbers). */
+  sparkle?: { color: string };
+  /** Keeps moving after it's drawn (flowing arrows, particles, waves, icons), so it needs the clock. */
   ambient?: boolean;
   /** Elements this annotation points at: they get a small bump when it starts. */
   targets?: string[];
@@ -244,7 +497,17 @@ interface FillOpts {
  * a solid fill and hand-hatching (if the shape has them) get their own windows.
  * Fills come first in the list so they sit underneath the outline.
  */
-function strokeParts(paths: RoughPath[], color: string, width: number, a: number, b: number, trail?: Pt[], fill?: FillOpts, hatch?: FillOpts): Part[] {
+function strokeParts(
+  paths: RoughPath[],
+  color: string,
+  width: number,
+  a: number,
+  b: number,
+  trail?: Pt[],
+  fill?: FillOpts,
+  hatch?: FillOpts,
+  dashed?: boolean,
+): Part[] {
   const parts: Part[] = [];
   for (const p of paths) {
     if (p.kind === "solid") {
@@ -252,7 +515,7 @@ function strokeParts(paths: RoughPath[], color: string, width: number, a: number
     } else if (p.kind === "hatch") {
       if (hatch) parts.push({ type: "stroke", d: p.d, color: hatch.color, width: 2.2, a: hatch.a, b: hatch.b, opacity: hatch.opacity });
     } else {
-      parts.push({ type: "stroke", d: p.d, color, width, a, b, trail });
+      parts.push({ type: "stroke", d: p.d, color, width, a, b, trail, ...(dashed ? { dashed: true } : {}) });
     }
   }
   return parts;
@@ -337,6 +600,18 @@ const DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   timeline: { w: 10, h: 2 },
   pie: { w: 5, h: 3 },
   compare: { w: 8, h: 4 },
+  wave: { w: 5, h: 2 },
+  gauge: { w: 3, h: 3 },
+  equation: { w: 6, h: 2 },
+  field: { w: 5, h: 3 },
+  network: { w: 6, h: 4 },
+  race: { w: 7, h: 3 },
+  machine: { w: 8, h: 3 },
+  solar: { w: 6, h: 4 },
+  spectrum: { w: 8, h: 2 },
+  sim: { w: 6, h: 4 },
+  diagram: { w: 6, h: 4 },
+  algo: { w: 7, h: 4 },
 };
 
 export function clampCell(c: Cell): Cell {
@@ -463,6 +738,7 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
           ],
           natural: 0.55 + textDur(text),
           pop: true,
+          noteTilt: true,
         }),
       ];
     }
@@ -479,7 +755,7 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       const inner = isBox ? inset(r, 14) : { x: r.x + r.w * 0.15, y: r.y + r.h * 0.2, w: r.w * 0.7, h: r.h * 0.6 };
       const parts: Part[] = strokeParts(paths, color, 3, 0, 0.42, trail, undefined, { color: tint, a: 0.36, b: 0.62, opacity: 0.85 });
       if (text) parts.push({ ...textPart(text, inner, INK.ink, { max: 54, min: 18, maxLines: 3, anchor: "middle", halo: BOARD_BG }).part, a: 0.55, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || null, bbox: r, parts, natural: 0.95 + (text ? textDur(text) * 0.7 : 0) })];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || null, bbox: r, parts, natural: 0.95 + (text ? textDur(text) * 0.7 : 0), slideIn: "up" })];
     }
     case "icon": {
       // A pale colour spot pops in, the line drawing is sketched over it, then the caption.
@@ -491,15 +767,32 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         warnings.push(`unknown icon "${a.icon}" for ${a.id}; drew a box instead`);
         return buildElement({ ...a, kind: "box", text: text || a.icon || "?" }, rect, warnings);
       }
-      const size = Math.max(32, Math.min(r.w, r.h - capH) * 0.86);
+      const size = Math.max(36, Math.min(r.w, r.h - capH) * 0.88);
       const ix = r.x + (r.w - size) / 2;
       const iy = r.y + (r.h - capH - size) / 2;
       const parts: Part[] = [
-        blobPart(ix + size * 0.53, iy + size * 0.54, size * 1.08, size * 1.0, washOf(a.color), seed + 3, 0, 0.2),
+        blobPart(ix + size * 0.53, iy + size * 0.54, size * 1.12, size * 1.04, washOf(a.color), seed + 3, 0, 0.2),
         { type: "icon", nodes, x: ix, y: iy, size, color, a: 0.08, b: text ? 0.72 : 1 },
       ];
       if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 46, min: 18, maxLines: 2, anchor: "middle" }).part, a: 0.62, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || name, bbox: r, art: { x: ix, y: iy, w: size, h: size }, parts, natural: 1.15 + (text ? textDur(text) * 0.5 : 0) })];
+      const isHero = r.w >= 310 || r.h >= 310;
+      return [
+        el({
+          id: a.id,
+          actionId: a.id,
+          kind: a.kind,
+          label: text || name,
+          bbox: r,
+          art: { x: ix, y: iy, w: size, h: size },
+          parts,
+          natural: 1.1 + (text ? textDur(text) * 0.45 : 0),
+          iconName: name ?? undefined,
+          iconColor: color,
+          slideIn: "up",
+          ambient: true,
+          ...(isHero ? { gentleFloat: true } : {}),
+        }),
+      ];
     }
     case "list": {
       const items = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 6);
@@ -575,6 +868,8 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
             natural: 0.7 + textDur(it) * 0.6,
             seq: k * 2,
             seqCount: n * 2 - 1,
+            flowPulse: { index: k, total: n, period: Math.max(3.6, n * 1.15) },
+            ambient: true,
           }),
         );
         if (k < n - 1) {
@@ -618,6 +913,8 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
             natural: 0.7 + textDur(it) * 0.5,
             seq: k * 2,
             seqCount: n * 2,
+            flowPulse: { index: k, total: n, period: Math.max(4.0, n * 1.2) },
+            ambient: true,
           }),
         );
         // Arc from node k to node k+1 along the ring, trimmed outside both nodes.
@@ -660,7 +957,14 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       return out;
     }
     case "plot": {
-      const parsed = a.expr ? parsePlot(a.expr) : null;
+      const rawExpr = a.expr ?? "";
+      const plotMode: "bead" | "tangent" | "area" = /\b(tangent|derivative|slope)\b/i.test(rawExpr)
+        ? "tangent"
+        : /\b(area|integral|riemann)\b/i.test(rawExpr)
+          ? "area"
+          : "bead";
+      const cleanedExpr = rawExpr.replace(/\b(tangent|derivative|slope|area|integral|riemann)\b/gi, "").replace(/;\s*$/, "").trim();
+      const parsed = cleanedExpr ? parsePlot(cleanedExpr) : null;
       if (!parsed) {
         warnings.push(`could not plot "${a.expr}" for ${a.id}`);
         return buildElement({ ...a, kind: "box", text: text || a.expr || "graph" }, rect, warnings);
@@ -711,6 +1015,15 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       const [yh1, yh2] = arrowHead(yTip, [axisX, p.y + p.h], 16);
       const curveEnd = text ? 0.82 : 0.92;
       const parts: Part[] = [];
+      // Crisp 3Blue1Brown / Desmos-style subtle coordinate gridlines behind the curve
+      for (const frac of [0.25, 0.5, 0.75]) {
+        const gx = p.x + p.w * frac;
+        const gy = p.y + p.h * frac;
+        parts.push(
+          { type: "stroke", d: `M${gx.toFixed(1)} ${p.y.toFixed(1)} L${gx.toFixed(1)} ${(p.y + p.h).toFixed(1)}`, color: INK.ink, width: 1.2, opacity: 0.14, dashed: true, a: 0, b: 0.18 },
+          { type: "stroke", d: `M${p.x.toFixed(1)} ${gy.toFixed(1)} L${(p.x + p.w).toFixed(1)} ${gy.toFixed(1)}`, color: INK.ink, width: 1.2, opacity: 0.14, dashed: true, a: 0, b: 0.18 },
+        );
+      }
       // When the curve is one unbroken stroke, shade the area under it once it's drawn.
       const continuous = trail.length === xs.length && trail.length > 1;
       if (continuous) {
@@ -724,8 +1037,9 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         ...strokeParts(roughLinear([yh1, yTip, yh2], seed + 3, { strokeWidth: 2.5 }), INK.ink, 2.5, 0.26, 0.3),
         { type: "stroke", d: d.trim(), color, width: 4.5, a: 0.3, b: curveEnd, trail },
       );
+      if (trail.length >= 6) parts.push({ type: "tracer", trail, color, axisY, mode: plotMode, a: curveEnd, b: 1 });
       if (text) parts.push({ ...textPart(text, { x: r.x, y: r.y, w: r.w, h: labelH }, color, { max: 42, min: 18, maxLines: 1, anchor: "middle" }).part, a: 0.84, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || a.expr, bbox: r, parts, natural: 2.3 })];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || a.expr, bbox: r, parts, natural: 2.3, ambient: trail.length >= 6 })];
     }
     case "bars": {
       const entries = parseBars(a.items);
@@ -808,7 +1122,7 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         { type: "count", x: cx, y: baseline, size: fit.size, color, anchor: "middle", weight: 700, text, num: countsUp(text, num) ? num : null, a: 0.05, b: 0.8 },
       ];
       if (caption) parts.push({ ...textPart(caption, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 2, anchor: "middle" }).part, a: 0.7, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: caption ? `${text} ${caption}` : text, bbox: r, parts, natural: 1.5 + (caption ? textDur(caption) * 0.4 : 0) })];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: caption ? `${text} ${caption}` : text, bbox: r, parts, natural: 1.5 + (caption ? textDur(caption) * 0.4 : 0), sparkle: { color } })];
     }
     case "sketch": {
       // The model's own line drawing, drawn shape by shape in the board's hand-drawn style.
@@ -841,21 +1155,23 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         }
         bounds.push(inset(union([...sh.trail, ...(sh.head ?? [])].map(([x, y]) => ({ x, y, w: 0, h: 0 }))), -4));
         const tint = tintOf(sh.color ?? a.color);
+        const sw = sh.weight === "thick" ? 5 : sh.weight === "thin" ? 2 : 3;
         const fillOpts = sh.closed && sh.fill === "hatch" ? hatchFill(tint, 10) : sh.fill === "solid" ? { fill: c, fillStyle: "solid" } : {};
-        const paths = roughPath(sh.d, seed + i * 11, { stroke: c, strokeWidth: 3, ...fillOpts });
+        const paths = roughPath(sh.d, seed + i * 11, { stroke: c, strokeWidth: sw, ...fillOpts });
         parts.push(
           ...strokeParts(
             paths,
             c,
-            3,
+            sw,
             a0,
             a0 + (a1 - a0) * (sh.fill === "hatch" ? 0.6 : 1),
             sh.trail,
             sh.fill === "solid" ? { color: c, a: a0 + (a1 - a0) * 0.5, b: a1, opacity: 0.9 } : undefined,
             sh.fill === "hatch" ? { color: tint, a: a0 + (a1 - a0) * 0.5, b: a1, opacity: 0.85 } : undefined,
+            sh.dashed,
           ),
         );
-        if (sh.head) parts.push(...strokeParts(roughLinear(sh.head, seed + i * 13, { stroke: c, strokeWidth: 3 }), c, 3, a0 + (a1 - a0) * 0.8, a1));
+        if (sh.head) parts.push(...strokeParts(roughLinear(sh.head, seed + i * 13, { stroke: c, strokeWidth: sw }), c, sw, a0 + (a1 - a0) * 0.8, a1));
         ranges[i] = [first, parts.length];
       });
       const art = union(bounds);
@@ -884,20 +1200,29 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || "the drawing", bbox: inset(bbox, -6), art, parts, natural: Math.min(3.4, 0.5 + n * 0.4) + (text ? 0.4 : 0) })];
     }
     case "particles": {
-      // Particles bouncing around a box: gas, heat, diffusion, crowds.
+      // Animated particle simulation: gas, heat, directed flow, orbital swirl, or radial burst.
       const r = inset(rect, 10);
       const capH = text ? Math.min(46, r.h * 0.2) : 0;
       const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH };
       const spec = (a.expr ?? "").toLowerCase();
-      const count = clampInt(Number(spec.match(/\d+/)?.[0] ?? 14), 3, 30);
-      const speed = /very fast|hot/.test(spec) ? 230 : /fast/.test(spec) ? 150 : /slow|cold/.test(spec) ? 40 : 85;
+      const count = clampInt(Number(spec.match(/\d+/)?.[0] ?? 16), 4, 34);
+      const speed = /very fast|hot/.test(spec) ? 230 : /fast/.test(spec) ? 155 : /slow|cold/.test(spec) ? 45 : 95;
+      const mode: Extract<Part, { type: "particles" }>["mode"] = /flow\s*left|left/.test(spec)
+        ? "flow-left"
+        : /flow|stream|right|current|wind/.test(spec)
+          ? "flow-right"
+          : /orbit|swirl|vortex|spin|disk/.test(spec)
+            ? "orbit"
+            : /explode|burst|radiate|expand|bang/.test(spec)
+              ? "explode"
+              : "bounce";
       const inner = inset(box, 14);
       const parts: Part[] = [
-        ...strokeParts(roughRect(box.x, box.y, box.w, box.h, seed, { stroke: color, strokeWidth: 2.5, roughness: 0.9 }), color, 2.5, 0, 0.45, rectPerimeter(box)),
-        { type: "particles", x: inner.x, y: inner.y, w: inner.w, h: inner.h, n: count, speed, r: clamp(Math.min(inner.w, inner.h) / 34, 5, 10), color, seed, a: 0.35, b: 0.7 },
+        ...strokeParts(roughRect(box.x, box.y, box.w, box.h, seed, { stroke: color, strokeWidth: 2.5, roughness: 0.9 }), color, 2.5, 0, 0.4, rectPerimeter(box)),
+        { type: "particles", x: inner.x, y: inner.y, w: inner.w, h: inner.h, n: count, speed, r: clamp(Math.min(inner.w, inner.h) / 34, 5, 10), color, seed, mode, a: 0.3, b: 0.7 },
       ];
       if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle" }).part, a: 0.7, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || "particles", bbox: r, parts, natural: 1.4, ambient: true })];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || "particles", bbox: r, parts, natural: 1.3, slideIn: "up", ambient: true })];
     }
     case "timeline": {
       // Events along a line, labels alternating above and below; short "dates" become numbered stops.
@@ -923,9 +1248,11 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         parts: [
           ...strokeParts(roughLine(r.x, axisY, r.x + r.w, axisY + 2, seed, { stroke: INK.ink, strokeWidth: 3 }), INK.ink, 3, 0, 0.85, [[r.x, axisY], [r.x + r.w, axisY]]),
           ...strokeParts(roughLinear([h1, [r.x + r.w, axisY], h2], seed + 1, { stroke: INK.ink, strokeWidth: 3 }), INK.ink, 3, 0.85, 1),
+          { type: "flow", d: polyD([[r.x, axisY], [r.x + r.w - 20, axisY]]), color, a: 1, b: 1 },
         ],
         natural: 0.7,
         clickable: false,
+        ambient: true,
         seq: 0,
         seqCount: n + 1,
       });
@@ -950,12 +1277,14 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
           markerBox = { x: x - d / 2, y: axisY - d / 2, w: d, h: d };
         } else {
           parts.push(...strokeParts(roughEllipse(x, axisY, 18, 18, seed + k * 7, { stroke: color, strokeWidth: 3, fill: color, fillStyle: "solid" }), color, 3, 0, 0.15, undefined, { color, a: 0, b: 0.15, origin: [x, axisY] }));
-          const dateBox: Rect = { x: x - slotW / 2, y: up ? axisY - 52 : axisY + 14, w: slotW, h: 38 };
+          const dateX = clamp(x - slotW / 2, r.x, Math.max(r.x, r.x + r.w - slotW));
+          const dateBox: Rect = { x: dateX, y: up ? axisY - 52 : axisY + 14, w: slotW, h: 38 };
           if (e.date) parts.push({ ...textPart(e.date, dateBox, color, { max: 32, min: 16, maxLines: 1, anchor: "middle" }).part, weight: 700, a: 0.1, b: 0.4 });
           markerBox = { x: x - 9, y: axisY - 9, w: 18, h: 18 };
         }
         const gap = numbered ? 34 : e.date ? 58 : 18;
-        const labelBox: Rect = up ? { x: x - slotW / 2, y: r.y, w: slotW, h: axisY - gap - r.y } : { x: x - slotW / 2, y: axisY + gap, w: slotW, h: r.y + r.h - axisY - gap };
+        const clampedX = clamp(x - slotW / 2, r.x, Math.max(r.x, r.x + r.w - slotW));
+        const labelBox: Rect = up ? { x: clampedX, y: r.y, w: slotW, h: axisY - gap - r.y } : { x: clampedX, y: axisY + gap, w: slotW, h: r.y + r.h - axisY - gap };
         const label = textPart(e.label, labelBox, INK.ink, { max: 38, min: 15, maxLines: 3, anchor: "middle" });
         parts.push({ ...label.part, a: 0.35, b: 1 });
         return el({
@@ -963,11 +1292,13 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
           actionId: a.id,
           kind: "timeline-event",
           label: e.date ? `${e.date}: ${e.label}` : e.label,
-          bbox: union([markerBox, label.bbox]),
+          bbox: onBoard(union([markerBox, label.bbox])),
           parts,
           natural: 0.5 + textDur(e.label) * 0.6,
           seq: k + 1,
           seqCount: n + 1,
+          flowPulse: { index: k, total: n, period: Math.max(4.0, n * 1.3) },
+          ambient: true,
         });
       });
       return [axis, ...items];
@@ -1055,14 +1386,19 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         ...Array.from({ length: cols - 1 }, (_, i) => strokeParts(roughLine(r.x + (i + 1) * colW, r.y, r.x + (i + 1) * colW, r.y + r.h, seed + 3 + i, { stroke: color, strokeWidth: 2 }), color, 2, 0.2, 0.45)).flat(),
         ...strokeParts(roughLine(r.x, r.y + headH, r.x + r.w, r.y + headH, seed + 9, { stroke: color, strokeWidth: 2.5 }), color, 2.5, 0.35, 0.5),
       ];
-      const headFill = roughRect(r.x + 3, r.y + 3, r.w - 6, headH - 6, seed + 11, { fill: tint, fillStyle: "solid", stroke: "none" });
+      const headCols: Color[] = cols === 2 ? ["blue", "orange"] : ["blue", "orange", "green"];
+      const headFills: Part[] = Array.from({ length: cols }, (_, i) => {
+        const colTone = headCols[i % headCols.length];
+        const fillRect = roughRect(r.x + i * colW + 3, r.y + 3, colW - 6, headH - 6, seed + 11 + i, { fill: washOf(colTone), fillStyle: "solid", stroke: "none" });
+        return strokeParts(fillRect, INK[colTone], 0, 0, 0, undefined, { color: washOf(colTone), a: 0, b: 0.16, opacity: 0.92 });
+      }).flat();
       const head = el({
         id: `${a.id}.head`,
         actionId: a.id,
         kind: "compare-head",
         label: rows[0].join(" vs "),
         bbox: r,
-        parts: [...strokeParts(headFill, color, 0, 0, 0, undefined, { color: tint, a: 0, b: 0.15, opacity: 0.8 }), ...lines, ...rows[0].slice(0, cols).map((h, i) => cellPart(h, i, r.y, headH, color, 700, 0.5 + i * 0.1, 0.8 + i * 0.07))],
+        parts: [...headFills, ...lines, ...rows[0].slice(0, cols).map((h, i) => cellPart(h, i, r.y, headH, INK[headCols[i % headCols.length]], 700, 0.5 + i * 0.1, 0.8 + i * 0.07))],
         natural: 1.2,
         clickable: false,
         seq: 0,
@@ -1070,11 +1406,409 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       });
       const body = rows.slice(1).map((cells, k) => {
         const y = r.y + headH + k * rowH;
-        const parts: Part[] = cells.slice(0, cols).map((c, i) => cellPart(c, i, y, rowH, INK.ink, 600, (i / cols) * 0.9, ((i + 1) / cols) * 0.9 + 0.1));
+        const parts: Part[] = [];
+        if (k % 2 === 1) {
+          const zebra = roughRect(r.x + 4, y + 2, r.w - 8, rowH - 4, seed + 40 + k, { fill: tint, fillStyle: "solid", stroke: "none" });
+          parts.push(...strokeParts(zebra, color, 0, 0, 0, undefined, { color: tint, a: 0, b: 0.12, opacity: 0.36 }));
+        }
+        parts.push(...cells.slice(0, cols).map((c, i) => cellPart(c, i, y, rowH, INK.ink, 600, (i / cols) * 0.9, ((i + 1) / cols) * 0.9 + 0.1)));
         if (k < rows.length - 2) parts.push(...strokeParts(roughLine(r.x + 6, y + rowH, r.x + r.w - 6, y + rowH, seed + 20 + k, { stroke: HATCH[a.color ?? "ink"], strokeWidth: 2 }), HATCH[a.color ?? "ink"], 2, 0, 0.3));
         return el({ id: `${a.id}.${k}`, actionId: a.id, kind: "compare-row", label: cells.join(" | "), bbox: { x: r.x, y, w: r.w, h: rowH }, parts, natural: 0.4 + textDur(cells.join(" ")) * 0.6, seq: k + 1, seqCount: rows.length });
       });
       return [head, ...body];
+    }
+    case "wave": {
+      // A live propagating or standing wave inside a crisp hand-drawn frame: light, sound, radio, AC, tides.
+      const r = inset(rect, 10);
+      const capH = text ? Math.min(46, r.h * 0.22) : 0;
+      const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH };
+      const spec = (a.expr ?? "").toLowerCase();
+      const standing = /standing/.test(spec);
+      const freqM = spec.match(/(?:freq(?:uency)?\s*=?\s*|(\d+(?:\.\d+)?)\s*(?:hz|cycles?|waves?))(\d+(?:\.\d+)?)?/);
+      const rawCycles = Number(freqM?.[2] ?? freqM?.[1] ?? (/high|short/.test(spec) ? 4 : /low|long/.test(spec) ? 1.5 : 2.5));
+      const cycles = clamp(Number.isFinite(rawCycles) ? rawCycles : 2.5, 1, 6);
+      const speed = /very fast/.test(spec) ? 4.8 : /fast|high/.test(spec) ? 3.4 : /slow|low/.test(spec) ? 1.4 : 2.3;
+      const amp = /small|quiet|low amp/.test(spec) ? 0.24 : /big|loud|high amp/.test(spec) ? 0.4 : 0.34;
+      const inner = inset(box, 14);
+      const midY = inner.y + inner.h / 2;
+      const parts: Part[] = [
+        ...strokeParts(roughRect(box.x, box.y, box.w, box.h, seed, { stroke: color, strokeWidth: 2.5, roughness: 0.85 }), color, 2.5, 0, 0.35, rectPerimeter(box)),
+        ...strokeParts(roughLine(inner.x, midY, inner.x + inner.w, midY, seed + 2, { stroke: INK.ink, strokeWidth: 1.8, roughness: 0.5 }), INK.ink, 1.8, 0.2, 0.4, undefined, undefined, undefined, true),
+        { type: "wave", x: inner.x, y: inner.y, w: inner.w, h: inner.h, cycles, amp, speed, standing, color, tint: washOf(a.color, "blue"), a: 0.32, b: 0.85 },
+      ];
+      if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle" }).part, a: 0.72, b: 1 });
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || "wave", bbox: r, parts, natural: 1.5, ambient: true })];
+    }
+    case "gauge": {
+      // An animated semicircular instrument dial whose needle sweeps to a target reading.
+      const r = inset(rect, 10);
+      const capH = text ? Math.min(50, r.h * 0.24) : 0;
+      const dial: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH };
+      const rawSpec = (a.expr ?? text ?? "50%").trim();
+      const rangeM = rawSpec.match(/(-?\d+(?:\.\d+)?)\s*(?:\.\.|to|-)\s*(-?\d+(?:\.\d+)?)\s*[:=]\s*(-?\d+(?:\.\d+)?)/i);
+      let fraction = 0.5;
+      let display = "";
+      let minLabel = "0";
+      let maxLabel = "100";
+      if (rangeM) {
+        const lo = Number(rangeM[1]);
+        const hi = Number(rangeM[2]);
+        const val = Number(rangeM[3]);
+        fraction = hi > lo ? clamp((val - lo) / (hi - lo), 0.04, 0.98) : 0.5;
+        display = rangeM[3];
+        minLabel = rangeM[1];
+        maxLabel = rangeM[2];
+      } else {
+        const parsedNum = parseNumber(rawSpec) ?? parseNumber(text);
+        if (parsedNum) {
+          display = rawSpec.includes("%") || (parsedNum.value >= 0 && parsedNum.value <= 100 && /%/.test(rawSpec)) ? `${parsedNum.value}%` : `${parsedNum.prefix}${parsedNum.value}${parsedNum.suffix}`.trim();
+          fraction = rawSpec.includes("%") || parsedNum.value <= 100 ? clamp(parsedNum.value / 100, 0.04, 0.98) : 0.72;
+          minLabel = "0";
+          maxLabel = rawSpec.includes("%") ? "100%" : "100";
+        } else {
+          const low = rawSpec.toLowerCase();
+          fraction = /very high|max|full/.test(low) ? 0.92 : /high|hot|fast/.test(low) ? 0.8 : /low|cold|slow/.test(low) ? 0.2 : 0.5;
+          display = `${Math.round(fraction * 100)}%`;
+          minLabel = "Low";
+          maxLabel = "High";
+        }
+      }
+      const rad = Math.max(46, Math.min(dial.w * 0.42, dial.h * 0.68));
+      const cx = dial.x + dial.w / 2;
+      const cy = dial.y + Math.min(dial.h - 16, rad + Math.max(12, (dial.h - rad - 16) * 0.55));
+      const num = parseNumber(display);
+      const parts: Part[] = [
+        {
+          type: "gauge",
+          cx,
+          cy,
+          r: rad,
+          fraction,
+          display,
+          minLabel,
+          maxLabel,
+          color,
+          tint: tintOf(a.color, "blue"),
+          wash: washOf(a.color, "blue"),
+          num: countsUp(display, num) ? num : null,
+          a: 0,
+          b: text ? 0.82 : 1,
+        },
+      ];
+      if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 42, min: 16, maxLines: 1, anchor: "middle" }).part, a: 0.72, b: 1 });
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text ? `${text}: ${display}` : display, bbox: r, parts, natural: 1.5, ambient: true })];
+    }
+    case "equation": {
+      // A standout formula or law card with a soft hand-drawn wash, accent bar, bold formula, and optional meaning line.
+      if (!text) return [];
+      const r = inset(rect, 10);
+      const meaning = (a.items?.[0] ?? "").trim();
+      const meanH = meaning ? clamp(r.h * 0.32, 28, 50) : 0;
+      const wash = washOf(a.color, "blue");
+      const card = roughRect(r.x, r.y, r.w, r.h, seed, { fill: wash, fillStyle: "solid", stroke: color, strokeWidth: 2.8, roughness: 0.9 });
+      const bar = roughLine(r.x + 12, r.y + 14, r.x + 12, r.y + r.h - 14, seed + 4, { stroke: color, strokeWidth: 7, roughness: 0.6 });
+      const formulaBox: Rect = { x: r.x + 28, y: r.y + 8, w: r.w - 40, h: r.h - meanH - 12 };
+      const formula = textPart(text, formulaBox, color, { max: 72, min: 24, maxLines: 2, anchor: "middle", weight: 700 });
+      const singleLineFormula = formula.part.lines.length === 1;
+      const parts: Part[] = [
+        ...strokeParts(card, color, 2.8, 0.04, 0.34, rectPerimeter(r), { color: wash, a: 0, b: 0.16, opacity: 0.92, origin: center(r) }),
+        ...strokeParts(bar, color, 7, 0.12, 0.32),
+        singleLineFormula
+          ? { type: "formula", x: formula.part.x, y: formula.part.y, size: formula.part.size, text, color, a: 0.28, b: meaning ? 0.78 : 1 }
+          : { ...formula.part, a: 0.28, b: meaning ? 0.78 : 1 },
+      ];
+      if (meaning) {
+        parts.push({
+          ...textPart(meaning, { x: r.x + 24, y: r.y + r.h - meanH - 4, w: r.w - 36, h: meanH }, INK.ink, { max: 32, min: 15, maxLines: 1, anchor: "middle" }).part,
+          a: 0.72,
+          b: 1,
+        });
+      }
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: meaning ? `${text} (${meaning})` : text, bbox: r, parts, natural: 1.2 + textDur(text) * 0.6, pop: true, slideIn: "up", sparkle: { color }, ambient: true })];
+    }
+    case "field": {
+      // Live animated physical field simulation: spacetime, ripples, rays, magnetic, blackhole, prism, interference, vector_field.
+      const r = inset(rect, 10);
+      const capH = text ? Math.min(48, r.h * 0.2) : 0;
+      const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH };
+      const spec = `${a.expr ?? ""} ${text}`.toLowerCase();
+      const mode: Extract<Part, { type: "field" }>["mode"] = /black\s*hole|horizon|accretion|singularity|vortex/.test(spec)
+        ? "blackhole"
+        : /prism|rainbow|spectrum|refract|dispers|white light/.test(spec)
+          ? "prism"
+          : /interfer|double\s*slit|superpos|overlap|diffract/.test(spec)
+            ? "interference"
+            : /vector|gradient|flow\s*field|fluid|wind\s*field|slope|velocity\s*field|force\s*field/.test(spec)
+              ? "vector_field"
+              : /spacetime|gravity|fabric|warp|curvature|grid/.test(spec)
+                ? "spacetime"
+                : /magnet|dipole|pole|loop|charge/.test(spec)
+                  ? "magnetic"
+                  : /ray|sun|burst|star|shine|radiat|light/.test(spec)
+                    ? "rays"
+                    : "ripples";
+      const parts: Part[] = [
+        { type: "field", x: box.x, y: box.y, w: box.w, h: box.h, mode, color, tint: washOf(a.color, "blue"), a: 0, b: text ? 0.8 : 1 },
+      ];
+      if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 42, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG }).part, a: 0.68, b: 1 });
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || `${mode} field`, bbox: r, parts, natural: 1.4, slideIn: "up", ambient: true })];
+    }
+    case "network": {
+      // Live animated multi-layer neural/graph network with continuous pulsing forward signals.
+      const r = inset(rect, 10);
+      const capH = text ? Math.min(46, r.h * 0.18) : 0;
+      const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH - (text ? 10 : 0) };
+      const raw = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 4);
+      const defaultCounts = [3, 4, 3, 2];
+      const layers: { label: string; count: number }[] = raw.length >= 2
+        ? raw.map((it, i) => {
+            const m = it.match(/^(.*?)\s*[:=]\s*(\d+)\s*$/);
+            if (m) return { label: m[1].trim() || `L${i + 1}`, count: clampInt(Number(m[2]), 1, 5) };
+            const nM = it.match(/(\d+)/);
+            const lbl = it.replace(/\d+/g, "").trim() || `Layer ${i + 1}`;
+            return { label: lbl, count: nM ? clampInt(Number(nM[1]), 1, 5) : defaultCounts[i % defaultCounts.length] };
+          })
+        : [
+            { label: "Input", count: 3 },
+            { label: "Hidden", count: 4 },
+            { label: "Output", count: 2 },
+          ];
+      const parts: Part[] = [
+        { type: "network", x: box.x, y: box.y, w: box.w, h: box.h, layers, color, tint: tintOf(a.color, "blue"), wash: washOf(a.color, "blue"), a: 0, b: text ? 0.84 : 1 },
+      ];
+      if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG }).part, a: 0.72, b: 1 });
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || "neural network", bbox: r, parts, natural: 1.6, slideIn: "up", ambient: true })];
+    }
+    case "race": {
+      // Animated side-by-side speed comparison race tracks with glowing racing pods & speed streaks.
+      const parsed = parseBars(a.items);
+      const rawItems = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 5);
+      const lanePalette = [INK.orange, INK.blue, INK.green, INK.purple, INK.red];
+      const entries =
+        parsed.length >= 2
+          ? parsed.slice(0, 5)
+          : rawItems.length >= 2
+            ? rawItems.map((lbl, i) => ({ label: lbl, value: Math.max(20, 100 - i * 24), display: "" }))
+            : [];
+      if (entries.length < 2) return buildElement({ ...a, kind: "list" }, rect, warnings);
+      const r = inset(rect, 10);
+      const titleH = text ? clamp(r.h * 0.2, 34, 48) : 0;
+      const trackBox: Rect = { x: r.x, y: r.y + titleH, w: r.w, h: r.h - titleH };
+      const max = Math.max(1, ...entries.map((e) => Math.max(0.01, e.value)));
+      const lanes = entries.map((e, i) => ({
+        label: e.label,
+        value: Math.max(0.01, e.value),
+        display: e.display,
+        color: i === 0 && a.color ? color : lanePalette[i % lanePalette.length],
+      }));
+      const parts: Part[] = [];
+      if (text) {
+        parts.push({ ...textPart(text, { x: r.x, y: r.y, w: r.w, h: titleH }, color, { max: 40, min: 18, maxLines: 1, anchor: "middle" }).part, a: 0, b: 0.3 });
+      }
+      parts.push({ type: "race", x: trackBox.x, y: trackBox.y, w: trackBox.w, h: trackBox.h, lanes, max, a: text ? 0.2 : 0, b: 1 });
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || lanes.map((l) => l.label).join(" vs "), bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
+    }
+    case "machine": {
+      // Animated Input -> Processor -> Output visual engine with moving conveyor belts & transforming tokens!
+      const r = inset(rect, 10);
+      const raw = (a.items ?? []).map((s) => s.trim()).filter(Boolean);
+      const inputs: string[] = [];
+      const outputs: string[] = [];
+      let afterArrow = false;
+      for (const item of raw) {
+        const m = item.split(/\s*(?:->|→|=>)\s*/);
+        if (m.length >= 2) {
+          if (m[0].trim()) inputs.push(m[0].trim());
+          for (const out of m.slice(1)) if (out.trim()) outputs.push(out.trim());
+          afterArrow = true;
+        } else if (afterArrow) {
+          outputs.push(item);
+        } else {
+          inputs.push(item);
+        }
+      }
+      if (!outputs.length && inputs.length >= 2) {
+        const mid = Math.ceil(inputs.length / 2);
+        outputs.push(...inputs.splice(mid));
+      }
+      if (!inputs.length) inputs.push("Input");
+      if (!outputs.length) outputs.push("Output");
+      const title = text || "Processor";
+      const parts: Part[] = [
+        {
+          type: "machine",
+          x: r.x,
+          y: r.y,
+          w: r.w,
+          h: r.h,
+          title,
+          inputs: inputs.slice(0, 3),
+          outputs: outputs.slice(0, 3),
+          color,
+          tint: tintOf(a.color, "blue"),
+          wash: washOf(a.color, "blue"),
+          a: 0,
+          b: 1,
+        },
+      ];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: title, bbox: r, parts, natural: 1.6, slideIn: "up", ambient: true })];
+    }
+    case "solar": {
+      // Multi-body Keplerian orbital simulation with trails, tilted perspective rings, and optional star disappearance wave!
+      const r = inset(rect, 10);
+      const raw = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 6);
+      const centerLabel = raw[0] || text || "Sun";
+      const orbitPalette = [INK.blue, INK.green, INK.red, INK.purple, INK.orange];
+      const orbitNames = raw.length >= 2 ? raw.slice(1) : ["Inner", "Earth", "Outer"];
+      const bodies = orbitNames.map((lbl, i) => ({ label: lbl, color: orbitPalette[i % orbitPalette.length] }));
+      const spec = (a.expr ?? "").toLowerCase();
+      const mode: Extract<Part, { type: "solar" }>["mode"] = /disappear|vanish|gone|remove/.test(spec)
+        ? "disappear"
+        : /ellip|comet|eccentric/.test(spec)
+          ? "elliptical"
+          : /fast|quick/.test(spec)
+            ? "fast"
+            : "normal";
+      const parts: Part[] = [
+        { type: "solar", x: r.x, y: r.y, w: r.w, h: r.h, centerLabel, bodies, mode, color: colorOf(a.color, "orange"), a: 0, b: 1 },
+      ];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || `${centerLabel} system`, bbox: r, parts, natural: 1.6, slideIn: "up", ambient: true })];
+    }
+    case "spectrum": {
+      // Continuous glowing spectrum / scale bar with live chirp wave preview and sliding luminous indicator beacon!
+      const r = inset(rect, 10);
+      const titleH = text ? clamp(r.h * 0.22, 30, 44) : 0;
+      const box: Rect = { x: r.x, y: r.y + titleH, w: r.w, h: r.h - titleH };
+      const bands = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 6);
+      const safeBands = bands.length >= 2 ? bands : ["Low", "Medium", "High"];
+      const spec = (a.expr ?? "").trim().toLowerCase();
+      let highlight = 0.5;
+      const pctM = spec.match(/(\d+(?:\.\d+)?)\s*%/);
+      if (pctM) {
+        highlight = clamp(Number(pctM[1]) / 100, 0.05, 0.95);
+      } else if (spec) {
+        const hitIdx = safeBands.findIndex((b) => b.toLowerCase().includes(spec) || spec.includes(b.toLowerCase()));
+        if (hitIdx >= 0) highlight = (hitIdx + 0.5) / safeBands.length;
+      }
+      const parts: Part[] = [];
+      if (text) parts.push({ ...textPart(text, { x: r.x, y: r.y, w: r.w, h: titleH }, color, { max: 38, min: 18, maxLines: 1, anchor: "middle" }).part, a: 0, b: 0.28 });
+      parts.push({ type: "spectrum", x: box.x, y: box.y, w: box.w, h: box.h, bands: safeBands, highlight, color, a: text ? 0.18 : 0, b: 1 });
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || safeBands.join(" – "), bbox: r, parts, natural: 1.4, slideIn: "up", ambient: true })];
+    }
+    case "sim": {
+      // Unified 60fps interactive textbook simulator (18 iconic physics, math, economics & biology simulations).
+      const r = inset(rect, 10);
+      const capH = text ? Math.min(46, r.h * 0.19) : 0;
+      const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH - (text ? 8 : 0) };
+      const spec = `${a.expr ?? ""} ${text}`.toLowerCase();
+      const mode: Extract<Part, { type: "sim" }>["mode"] = /heart[\s_-]*pump|cardiac|ventricle|atrium|circulat|blood[\s_-]*flow|heartbeat|ecg/.test(spec)
+        ? "heart_pump"
+        : /greenhouse|global[\s_-]*warm|climate[\s_-]*change|co2[\s_-]*trap|carbon[\s_-]*blanket|infrared[\s_-]*trap/.test(spec)
+          ? "greenhouse"
+          : /blockchain|ledger|merkle|bitcoin|ethereum|hash[\s_-]*chain|decentraliz|tamper/.test(spec)
+            ? "blockchain"
+            : /mitosis|cell[\s_-]*divi|cytokinesis|chromosome|anaphase|metaphase/.test(spec)
+              ? "mitosis"
+        : /orbital|bohr|energy[\s_-]*level|photon[\s_-]*jump|electron[\s_-]*shell|atom[\s_-]*orbit/.test(spec)
+          ? "atom_orbitals"
+          : /rocket|stag(?:e|ing)|launch[\s_-]*orbit|booster|escape[\s_-]*veloc/.test(spec)
+            ? "rocket_staging"
+            : /encrypt|crypt|cipher|public[\s_-]*key|private[\s_-]*key|https|tls|rsa|aes/.test(spec)
+              ? "encryption"
+              : /dna|replicat|helicase|unzip|strand/.test(spec)
+                ? "dna_replication"
+        : /lens|einstein|bending\s*light|blackhole_lensing/.test(spec)
+          ? "blackhole_lensing"
+          : /photosynth|chloroplast|glucose|atp/.test(spec)
+            ? "photosynthesis"
+            : /supply|demand|equilibr.*price|market|econom/.test(spec)
+              ? "supply_demand"
+              : /longitudinal|compress|rarefact|sound\s*molecul|air\s*wave/.test(spec)
+                ? "sound_longitudinal"
+                : /double[\s_-]*slit|quantum[\s_-]*slit|young|fringe|photon[\s_-]*slit/.test(spec)
+                  ? "double_slit"
+                  : /tectonic|plate|subduct|volcano|magma|earthquake|crust/.test(spec)
+                    ? "tectonics"
+                    : /backprop|gradient|loss|train.*net|weight\s*update/.test(spec)
+                      ? "neural_backprop"
+                      : /chain|fission|nuclear|domino|cascade/.test(spec)
+                        ? "chain_reaction"
+                        : /immune|vaccine|antibod|virus|pathogen|cell|white blood/.test(spec)
+                          ? "immune"
+                          : /circuit|current|voltage|resistor|ohm|electron|wire|bulb/.test(spec)
+                            ? "circuit"
+                            : /fluid|bernoulli|pipe|flow|venturi|aerodyn|pressure/.test(spec)
+                              ? "fluid"
+                              : /grid|matrix|linear|transform|shear|basis|eigen|vector space/.test(spec)
+                                ? "grid_warp"
+                                : /pendulum|harmonic|oscillat|metronome/.test(spec)
+                                  ? "pendulum_wave"
+                                  : /doppler|siren|redshift|blueshift|ambulance|frequency shift/.test(spec)
+                                    ? "doppler"
+                                    : /diffus|osmos|membrane|concentrat|equilibr|entropy/.test(spec)
+                                      ? "diffusion"
+                                      : /gravity|well|funnel|spacetime|orbit|marble/.test(spec)
+                                        ? "gravity_well"
+                                        : "ecosystem";
+      const parts: Part[] = [
+        { type: "sim", x: box.x, y: box.y, w: box.w, h: box.h, mode, color, tint: tintOf(a.color, "blue"), wash: washOf(a.color, "blue"), a: 0, b: text ? 0.84 : 1 },
+      ];
+      if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG }).part, a: 0.72, b: 1 });
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || mode.replace(/_/g, " "), bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
+    }
+    case "diagram": {
+      // Layered cutaway sphere/rings (Earth, cell, atom, atmosphere) OR 3D isometric exploded stack (OSI, software, cake, geology).
+      const r = inset(rect, 10);
+      const capH = text ? Math.min(44, r.h * 0.18) : 0;
+      const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH - (text ? 8 : 0) };
+      const exprL = (a.expr ?? "").toLowerCase();
+      const spec = `${exprL} ${text}`.toLowerCase();
+      const mode: Extract<Part, { type: "diagram" }>["mode"] = /concentric|cutaway|core|sphere|cross/.test(exprL)
+        ? "concentric"
+        : /stack|osi|tier|iso|arch|protocol|cake|strata|level/.test(spec)
+          ? "stack"
+          : "concentric";
+      const raw = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 5);
+      const layers = raw.length >= 2 ? raw : mode === "stack" ? ["Application", "Transport", "Network", "Hardware"] : ["Crust", "Mantle", "Outer Core", "Inner Core"];
+      const parts: Part[] = [
+        { type: "diagram", x: box.x, y: box.y, w: box.w, h: box.h, mode, layers, color, tint: tintOf(a.color, "blue"), wash: washOf(a.color, "blue"), a: 0, b: text ? 0.84 : 1 },
+      ];
+      if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG }).part, a: 0.72, b: 1 });
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || layers[0], bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
+    }
+    case "algo": {
+      // Live algorithm / data-structure / LLM self-attention visualizer!
+      const r = inset(rect, 10);
+      const capH = text ? Math.min(44, r.h * 0.18) : 0;
+      const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH - (text ? 8 : 0) };
+      const spec = `${a.expr ?? ""} ${text}`.toLowerCase();
+      const mode: Extract<Part, { type: "algo" }>["mode"] = /attention|transformer|llm|token|gpt|self.?att/.test(spec)
+        ? "attention"
+        : /search|binary|bisect|find|lookup/.test(spec)
+          ? "search"
+          : /queue|stack|fifo|lifo|buffer|pipeline/.test(spec)
+            ? "queue"
+            : /tree|bst|branch|decision|hierarch|dfs|bfs/.test(spec)
+              ? "tree"
+              : "sort";
+      const raw = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 7);
+      const items =
+        raw.length >= 2
+          ? raw
+          : mode === "attention"
+            ? ["The", "cat", "sat", "on", "it"]
+            : mode === "search"
+              ? ["4", "9", "15", "23", "31", "42", "58"]
+              : mode === "queue"
+                ? ["Task A", "Task B", "Task C", "Task D"]
+                : mode === "tree"
+                  ? ["Root", "Left", "Right", "A", "B", "C", "D"]
+                  : ["52", "18", "74", "31", "63", "25"];
+      const parts: Part[] = [
+        { type: "algo", x: box.x, y: box.y, w: box.w, h: box.h, mode, items, color, tint: tintOf(a.color, "blue"), wash: washOf(a.color, "blue"), a: 0, b: text ? 0.84 : 1 },
+      ];
+      if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG }).part, a: 0.72, b: 1 });
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || `${mode} visualizer`, bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
     }
     default:
       return [];
@@ -1176,7 +1910,7 @@ function arrowElement(id: string, actionId: string, route: Pt[], color: string, 
     const box: Rect = vertical
       ? { x: side > 0 ? mx + 12 : mx - 12 - w, y: my - 24, w, h: 48 }
       : { x: mx - w / 2, y: side > 0 ? my - 58 : my + 12, w, h: 46 };
-    const t = textPart(label, box, color, { max: 34, min: 18, maxLines: 2, anchor: vertical ? "start" : "middle" });
+    const t = textPart(label, box, color, { max: 34, min: 18, maxLines: 2, anchor: vertical ? "start" : "middle", halo: BOARD_BG });
     // Left of a vertical arrow, the words end right next to it.
     const shift = vertical && side < 0 ? box.w - t.bbox.w : 0;
     parts.push({ ...t.part, x: t.part.x + shift, a: 0.55, b: 1 });
@@ -1386,6 +2120,65 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
         shift = [(-(v[1] - u[1]) / len) * off, ((v[0] - u[0]) / len) * off];
       }
       const { route, side } = connectorRoute(from, to, shift);
+      if (a.kind === "stream") {
+        const color = colorOf(a.color, "blue");
+        const iconName = resolveIcon(a.icon);
+        const icon = iconName ? iconNodes(iconName) : null;
+        const label = a.text?.trim() || null;
+        const spec = (a.expr ?? "").toLowerCase();
+        const speed = /fast|quick|high/.test(spec) ? 1.45 : /slow|gentle/.test(spec) ? 0.65 : 1.0;
+        const len = pathLength(route);
+        const count = clampInt(Math.round(len / 115), 3, 7);
+        const parts: Part[] = [
+          { type: "stroke", d: polyD(route), color, width: 2.5, opacity: 0.28, a: 0, b: 0.35, trail: route, dashed: true },
+          {
+            type: "stream",
+            trail: route,
+            count,
+            speed,
+            color,
+            wash: washOf(a.color, "blue"),
+            icon,
+            label: !icon && label && label.length <= 12 ? label : null,
+            a: 0.25,
+            b: 1,
+          },
+        ];
+        let bbox = onBoard(union(route.map(([x, y]) => ({ x: x - 18, y: y - 18, w: 36, h: 36 }))));
+        if (label && (icon || label.length > 12)) {
+          const [mx, my] = midAlong(route);
+          const w = Math.max(150, Math.min(300, textWidth(label, 28) + 20));
+          const t = textPart(label, { x: mx - w / 2, y: side > 0 ? my - 56 : my + 14, w, h: 42 }, color, { max: 30, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG });
+          parts.push({ ...t.part, a: 0.45, b: 1 });
+          bbox = onBoard(union([bbox, t.bbox]));
+        }
+        const e = el({ id: a.id, actionId: a.id, kind: "stream", label, bbox, parts, natural: 1.0, clickable: !!label, ambient: true });
+        e.deps = [...from.ids, ...to.ids];
+        elements.push(e);
+        register(e, route);
+        continue;
+      }
+      if (a.kind === "beam") {
+        const color = colorOf(a.color, "orange");
+        const label = a.text?.trim() || null;
+        const spec = (a.expr ?? "").toLowerCase();
+        const speed = /fast|light|quick/.test(spec) ? 1.55 : /slow/.test(spec) ? 0.75 : 1.15;
+        const wavy = /wave|ripple|gravity|oscillat|sin/.test(spec) || /wave|gravity|ripple/i.test(label ?? "");
+        const parts: Part[] = [{ type: "beam", trail: route, color, tint: washOf(a.color, "orange"), speed, wavy, a: 0, b: 1 }];
+        let bbox = onBoard(union(route.map(([x, y]) => ({ x: x - 22, y: y - 22, w: 44, h: 44 }))));
+        if (label) {
+          const [mx, my] = midAlong(route);
+          const w = Math.max(160, Math.min(320, textWidth(label, 30) + 20));
+          const t = textPart(label, { x: mx - w / 2, y: side > 0 ? my - 58 : my + 14, w, h: 44 }, color, { max: 32, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG });
+          parts.push({ ...t.part, a: 0.5, b: 1 });
+          bbox = onBoard(union([bbox, t.bbox]));
+        }
+        const e = el({ id: a.id, actionId: a.id, kind: "beam", label, bbox, parts, natural: 1.05, clickable: !!label, ambient: true });
+        e.deps = [...from.ids, ...to.ids];
+        elements.push(e);
+        register(e, route);
+        continue;
+      }
       const isArrow = a.kind === "arrow";
       const e = arrowElement(a.id, a.id, route, colorOf(a.color), a.text?.trim() || null, seedFrom(a.id), { head: isArrow, flow: isArrow, side });
       e.deps = [...from.ids, ...to.ids];
@@ -1415,13 +2208,14 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
       // A demonstration: an existing element starts to move.
       const target = resolve(a.target ?? a.from);
       const to = resolve(a.to);
-      const needsTo = a.kind === "orbit" || a.kind === "move";
+      const needsTo = a.kind === "orbit" || a.kind === "move" || a.kind === "collide" || a.kind === "spiral_in" || a.kind === "morph" || a.kind === "attract" || a.kind === "repel";
       if (!target || (needsTo && (!to || to === target))) {
         warnings.push(`${a.kind} ${a.id}: unknown ${!target ? `target "${a.target}"` : `"to" element "${a.to}"`}`);
         continue;
       }
-      const e = buildMotion(a, target, needsTo ? to : null);
-      e.deps = [...target.ids, ...(needsTo && to ? to.ids : [])];
+      const destRef = to && to !== target ? to : null;
+      const e = buildMotion(a, target, needsTo || a.kind === "launch" ? destRef : null);
+      e.deps = [...target.ids, ...(destRef && (needsTo || a.kind === "launch") ? destRef.ids : [])];
       elements.push(e);
     } else if (isAnnotationKind(a.kind)) {
       const target = resolve(a.target ?? a.to ?? a.from);
@@ -1442,9 +2236,9 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
 }
 
 function pathOf(e: BoardElement): Pt[] | undefined {
-  if (e.kind !== "arrow") return undefined;
-  const s = e.parts.find((p) => p.type === "stroke" && p.trail);
-  return s && s.type === "stroke" ? s.trail : undefined;
+  if (e.kind !== "arrow" && e.kind !== "stream" && e.kind !== "beam") return undefined;
+  const s = e.parts.find((p) => (p.type === "stroke" && p.trail) || p.type === "stream" || p.type === "beam");
+  return s && "trail" in s ? s.trail : undefined;
 }
 
 function textInfo(e?: BoardElement) {
@@ -1485,16 +2279,26 @@ function buildMotion(a: Action, target: Ref, to: Ref | null): BoardElement {
       motion,
     });
   }
-  if (type === "move" && to) motion.toBox = to.bbox;
+  if (type === "spiral_in" && to) {
+    motion.center = center(to.bbox);
+    motion.ky = 0.58;
+    motion.toId = to.ids[0];
+    return el({ ...base, bbox: union([T, to.bbox]), parts: [], natural: 0.2, motion });
+  }
+  if ((type === "move" || type === "collide" || type === "morph" || type === "launch" || type === "attract" || type === "repel") && to) {
+    motion.toBox = to.bbox;
+    motion.toId = to.ids[0];
+  }
   if (type === "grow") {
     const f = Number(String(a.expr ?? "").match(/\d+(?:\.\d+)?/)?.[0]);
     motion.factor = Number.isFinite(f) && f > 0 ? clamp(f, 0.3, 2.5) : 1.6;
   }
-  return el({ ...base, bbox: to && type === "move" ? union([T, to.bbox]) : T, parts: [], natural: 0.3, motion });
+  const fast = type === "collide" || type === "launch" || type === "morph" || type === "fade_out" || type === "attract" || type === "repel" || type === "zoom_pop";
+  return el({ ...base, bbox: to && (type === "move" || type === "collide" || type === "morph" || type === "launch" || type === "attract" || type === "repel") ? union([T, to.bbox]) : T, parts: [], natural: fast ? 0.15 : 0.3, motion });
 }
 
 /** Annotations that make their target give a little bump as they start. */
-const EMPHASIS = new Set(["pulse", "circle_around", "check", "callout"]);
+const EMPHASIS = new Set(["pulse", "circle_around", "check", "callout", "spotlight"]);
 
 /** A dot (or a small icon or word) that travels along a path, with a fading comet tail. */
 function buildTrace(a: Action, trail: Pt[]): BoardElement {
@@ -1527,7 +2331,21 @@ function buildAnnotation(a: Action, target: Ref, occ: Occupancy, warnings: strin
       const color = colorOf(a.color, "orange");
       const rx = T.w / 2 + 22;
       const ry = T.h / 2 + 22;
-      return el({ ...base, bbox: onBoard({ x: cx - rx * 1.4, y: cy - ry * 1.4, w: rx * 2.8, h: ry * 2.8 }), parts: [{ type: "ripple", cx, cy, rx, ry, color, a: 0, b: 1 }], natural: 1.3, transient: true });
+      return el({ ...base, bbox: onBoard({ x: cx - rx * 1.4, y: cy - ry * 1.4, w: rx * 2.8, h: ry * 2.8 }), parts: [{ type: "ripple", cx, cy, rx, ry, color, a: 0, b: 1 }], natural: 1.35, transient: true });
+    }
+    case "spotlight": {
+      // Softly dims the board outside a warm glowing focus ellipse around the target.
+      const [cx, cy] = center(T);
+      const color = colorOf(a.color, "blue");
+      const rx = Math.max(T.w * 0.62 + 28, 86);
+      const ry = Math.max(T.h * 0.62 + 24, 72);
+      return el({
+        ...base,
+        bbox: onBoard({ x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 }),
+        parts: [{ type: "spotlight", cx, cy, rx, ry, color, a: 0, b: 1 }],
+        natural: 3.2,
+        transient: true,
+      });
     }
     case "highlight": {
       const t = textInfo(target.el);
@@ -1576,6 +2394,7 @@ function buildAnnotation(a: Action, target: Ref, occ: Occupancy, warnings: strin
       const r = inset(T, -6);
       return el({
         ...base,
+        targets: target.ids,
         bbox: r,
         parts: [
           ...strokeParts(roughLine(r.x, r.y, r.x + r.w, r.y + r.h, seed, { stroke: color, strokeWidth: 4.5 }), color, 4.5, 0, 0.5, [[r.x, r.y], [r.x + r.w, r.y + r.h]]),
@@ -1602,7 +2421,7 @@ function buildAnnotation(a: Action, target: Ref, occ: Occupancy, warnings: strin
         [x0 + s * 0.38, y0 + s],
         [x0 + s, y0],
       ];
-      return el({ ...base, bbox: { x: x0, y: y0, w: s, h: s }, parts: strokeParts(roughLinear(pts, seed, { stroke: color, strokeWidth: 6 }), color, 6, 0, 1, pts), natural: 0.45, pop: true });
+      return el({ ...base, bbox: { x: x0, y: y0, w: s, h: s }, parts: strokeParts(roughLinear(pts, seed, { stroke: color, strokeWidth: 6 }), color, 6, 0, 1, pts), natural: 0.45, pop: true, sparkle: { color } });
     }
     case "callout": {
       const text = (a.text ?? "").trim();
@@ -1621,12 +2440,18 @@ function buildAnnotation(a: Action, target: Ref, occ: Occupancy, warnings: strin
       } else {
         box = { x: clamp(T.x, GRID.x, GRID.x + GRID.w - 340), y: Math.max(GRID.y - 10, T.y - 70), w: 340, h: 56 };
       }
-      const t = textPart(text, box, color, { max: 40, min: 18, maxLines: 2 });
+      const t = textPart(text, box, color, { max: 40, min: 18, maxLines: 2, halo: BOARD_BG });
       const tb = t.bbox;
       const from = edgePoint(tb, [tcx, tcy], 8);
       const to = edgePoint(T, center(tb), 10);
-      const arrow = arrowElement(`${a.id}.arrow`, a.id, [from, to], color, null, seed);
-      return el({ ...base, label: text, clickable: true, bbox: union([tb, arrow.bbox]), parts: [{ ...t.part, a: 0, b: 0.6 }, ...arrow.parts.map((p) => ({ ...p, a: 0.55 + p.a * 0.45, b: 0.55 + p.b * 0.45 }))], natural: textDur(text) + 0.5 });
+      const dx = to[0] - from[0];
+      const dy = to[1] - from[1];
+      const dist = Math.hypot(dx, dy) || 1;
+      const bow = Math.min(46, dist * 0.16);
+      const ctrl: Pt = [(from[0] + to[0]) / 2 - (dy / dist) * bow, (from[1] + to[1]) / 2 + (dx / dist) * bow];
+      const route = dist > 55 ? quadPoints(from, ctrl, to, 12) : [from, to];
+      const arrow = arrowElement(`${a.id}.arrow`, a.id, route, color, null, seed);
+      return el({ ...base, label: text, clickable: true, bbox: onBoard(union([tb, arrow.bbox])), parts: [{ ...t.part, a: 0, b: 0.58 }, ...arrow.parts.map((p) => ({ ...p, a: 0.52 + p.a * 0.48, b: 0.52 + p.b * 0.48 }))], natural: textDur(text) + 0.5 });
     }
     default:
       return null;

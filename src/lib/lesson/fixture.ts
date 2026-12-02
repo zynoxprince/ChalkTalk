@@ -199,6 +199,202 @@ export const FIXTURE_SCENES: Scene[] = [
     ],
   },
   {
+    id: "c6",
+    kind: "chapter",
+    title: "Waves, gauges and energy",
+    segments: [
+      {
+        id: "c6-0",
+        sig: "",
+        narration: "Sunlight travels as a fast wave, pushing our solar efficiency meter up to seventy-eight percent, guided by one famous equation.",
+        actions: [
+          A({ id: "lightwave", kind: "wave", text: "Light wave", expr: "freq=3 fast", color: "orange", at: { col: 0, row: 0, w: 6, h: 2 }, cue: "fast wave" }),
+          A({ id: "meter", kind: "gauge", text: "Efficiency", expr: "78%", color: "green", at: { col: 7, row: 0, w: 4, h: 3 }, cue: "seventy-eight percent" }),
+          A({ id: "formula", kind: "equation", text: "E = h × f", items: ["Energy = Planck's constant × frequency"], color: "purple", at: { col: 0, row: 3, w: 6, h: 2 }, cue: "famous equation" }),
+          A({ id: "focus_eq", kind: "spotlight", target: "formula", color: "purple", cue: "famous equation" }),
+        ],
+      },
+      {
+        id: "c6-1",
+        sig: "",
+        narration: "Photons bounce off mirrors while warm clouds float overhead and living cells breathe with steady rhythm.",
+        actions: [
+          A({ id: "photon", kind: "sketch", items: ["fill orange star 50 50 32", "dash blue line 10 90 90 90"], text: "Photon", at: { col: 7, row: 3, w: 2, h: 2 }, cue: "Photons bounce" }),
+          A({ id: "hop", kind: "bounce", target: "photon", cue: "bounce off" }),
+          A({ id: "heart_cell", kind: "icon", icon: "heart", text: "Pulse", color: "red", at: { col: 10, row: 3, w: 2, h: 2 }, cue: "living cells breathe" }),
+          A({ id: "beat", kind: "breathe", target: "heart_cell", cue: "breathe with" }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "c7",
+    kind: "chapter",
+    title: "Ripples in Spacetime",
+    segments: [
+      {
+        id: "c7-0",
+        sig: "",
+        narration: "Gravity is not instant! Instead, the Sun curves spacetime itself, sending gravitational waves and beams of sunlight racing toward Earth at the exact same speed.",
+        actions: [
+          A({ id: "myth", kind: "box", text: "Instant gravity?", color: "red", at: { col: 4, row: 0, w: 4, h: 1 }, cue: "not instant" }),
+          A({ id: "x_myth", kind: "cross_out", target: "myth", cue: "not instant" }),
+          A({ id: "sun3", kind: "icon", icon: "sun", text: "Sun", color: "orange", at: { col: 0, row: 3, w: 3, h: 3 }, cue: "the Sun curves" }),
+          A({ id: "earth3", kind: "icon", icon: "earth", text: "Earth", color: "blue", at: { col: 9, row: 3, w: 3, h: 3 }, cue: "toward Earth" }),
+          A({ id: "fabric", kind: "field", expr: "spacetime", text: "Spacetime ripples", color: "purple", at: { col: 3, row: 1, w: 6, h: 2 }, cue: "curves spacetime" }),
+          A({ id: "gbeam", kind: "beam", from: "sun3", to: "earth3", text: "Gravity wave", expr: "wave fast", color: "purple", cue: "gravitational waves" }),
+          A({ id: "lbeam", kind: "stream", from: "sun3", to: "earth3", icon: "zap", text: "Light", expr: "fast", color: "orange", cue: "beams of sunlight" }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "c8",
+    kind: "chapter",
+    title: "Black Holes, Races & Neural Nets",
+    segments: [
+      {
+        id: "c8-0",
+        sig: "",
+        narration: "Near a spinning black hole, stray probes spiral inward while light and gravity tie in a cosmic race, and a neural network learns the pattern.",
+        actions: [
+          A({ id: "bh", kind: "field", text: "Event Horizon", expr: "blackhole", at: { col: 0, row: 0, w: 5, h: 3 }, cue: "spinning black hole", color: "orange" }),
+          A({ id: "probe", kind: "icon", icon: "rocket", text: "Probe", at: { col: 5, row: 0, w: 2, h: 2 }, cue: "stray probes", color: "red" }),
+          A({ id: "cap", kind: "spiral_in", target: "probe", to: "bh", cue: "spiral inward" }),
+          A({ id: "crace", kind: "race", text: "Cosmic Speed Race", items: ["Light: 100", "Gravity: 100", "Sound: 12"], at: { col: 0, row: 3, w: 6, h: 3 }, cue: "cosmic race", color: "orange" }),
+          A({ id: "nnet", kind: "network", text: "Deep Network", items: ["Input: 3", "Hidden: 4", "Output: 2"], at: { col: 6, row: 2, w: 6, h: 4 }, cue: "neural network learns", color: "blue" }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "c9",
+    kind: "chapter",
+    title: "Prisms, Collisions & Living Biology",
+    segments: [
+      {
+        id: "c9-0",
+        sig: "",
+        narration: "A glass prism splits white light into rainbow waves beside a flowing vector field, while atoms collide near spinning DNA and firing neural synapses.",
+        actions: [
+          A({ id: "pr", kind: "field", text: "Light Prism", expr: "prism", at: { col: 0, row: 0, w: 6, h: 3 }, cue: "glass prism splits", color: "blue" }),
+          A({ id: "vf", kind: "field", text: "Vector Field", expr: "vector_field", at: { col: 6, row: 0, w: 6, h: 3 }, cue: "flowing vector field", color: "purple" }),
+          A({ id: "at1", kind: "icon", icon: "atom", text: "Atom", at: { col: 0, row: 3, w: 3, h: 3 }, cue: "while atoms", color: "blue" }),
+          A({ id: "dna1", kind: "icon", icon: "dna", text: "DNA", at: { col: 5, row: 3, w: 3, h: 3 }, cue: "spinning DNA", color: "green" }),
+          A({ id: "hit", kind: "collide", target: "at1", to: "dna1", cue: "atoms collide" }),
+          A({ id: "br1", kind: "icon", icon: "brain", text: "Cortex", at: { col: 9, row: 3, w: 3, h: 3 }, cue: "neural synapses", color: "purple" }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "c10",
+    kind: "chapter",
+    title: "Machines, Orbits & Spectrums",
+    segments: [
+      {
+        id: "c10-0",
+        sig: "",
+        narration: "A chloroplast machine turns sunlight and water into sugar, planets orbit in a live solar system, and visible light sits right inside the spectrum.",
+        actions: [
+          A({ id: "mach", kind: "machine", text: "Chloroplast", items: ["Sunlight", "Water -> Sugar", "Oxygen"], at: { col: 0, row: 0, w: 6, h: 3 }, cue: "chloroplast machine", color: "green" }),
+          A({ id: "sol", kind: "solar", text: "Solar System", items: ["Sun", "Mercury", "Earth", "Mars"], expr: "disappear", at: { col: 6, row: 0, w: 6, h: 4 }, cue: "live solar system", color: "orange" }),
+          A({ id: "spec", kind: "spectrum", text: "EM Spectrum", items: ["Radio", "Infrared", "Visible", "UV", "X-Ray"], expr: "Visible", at: { col: 0, row: 3, w: 6, h: 3 }, cue: "inside the spectrum", color: "purple" }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "c11",
+    kind: "chapter",
+    title: "Live Physics, Calculus & Immunity",
+    segments: [
+      {
+        id: "c11-0",
+        sig: "",
+        narration: "Watch a matrix warp space, antibodies neutralize viruses, waves bunch in the Doppler effect, and a live tangent line glide along a parabola.",
+        actions: [
+          A({ id: "gw", kind: "sim", text: "Linear Transform", expr: "grid_warp", at: { col: 0, row: 0, w: 4, h: 3 }, cue: "matrix warp space", color: "blue" }),
+          A({ id: "im", kind: "sim", text: "Immune Defense", expr: "immune", at: { col: 4, row: 0, w: 4, h: 3 }, cue: "antibodies neutralize", color: "green" }),
+          A({ id: "dp", kind: "sim", text: "Doppler Shift", expr: "doppler", at: { col: 8, row: 0, w: 4, h: 3 }, cue: "Doppler effect", color: "orange" }),
+          A({ id: "tan", kind: "plot", text: "y = x² (slope)", expr: "x^2; -2..2 tangent", at: { col: 0, row: 3, w: 6, h: 3 }, cue: "live tangent line", color: "blue" }),
+          A({ id: "eq4", kind: "equation", text: "E = m × c²", items: ["Color-coded mass-energy law"], at: { col: 6, row: 3, w: 6, h: 3 }, cue: "along a parabola", color: "purple" }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "c12",
+    kind: "chapter",
+    title: "Transformers, Quantum & DNA",
+    segments: [
+      {
+        id: "c12-0",
+        sig: "",
+        narration: "Watch self-attention connect tokens in a language model, quantum waves build double-slit fringes, a floating 3D architecture stack pulse with signals, and helicase unzip DNA.",
+        actions: [
+          A({ id: "att", kind: "algo", text: "Transformer Self-Attention", expr: "attention", items: ["The", "cat", "sat", "on", "mat"], at: { col: 0, row: 0, w: 6, h: 3 }, cue: "self-attention connect tokens", color: "purple" }),
+          A({ id: "ds", kind: "sim", text: "Double-Slit Experiment", expr: "double_slit", at: { col: 6, row: 0, w: 6, h: 3 }, cue: "double-slit fringes", color: "blue" }),
+          A({ id: "stk", kind: "diagram", text: "3D Layer Stack", expr: "stack", items: ["Application", "AI Model", "Runtime", "Hardware"], at: { col: 0, row: 3, w: 6, h: 3 }, cue: "3D architecture stack", color: "green" }),
+          A({ id: "dnaf", kind: "sim", text: "DNA Replication", expr: "dna_replication", at: { col: 6, row: 3, w: 6, h: 3 }, cue: "helicase unzip DNA", color: "orange" }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "c13",
+    kind: "chapter",
+    title: "Earth, Markets, Sound & Quakes",
+    segments: [
+      {
+        id: "c13-0",
+        sig: "",
+        narration: "Slice open Earth's glowing concentric layers, shift supply and demand to move market equilibrium, watch sound compress air molecules, and see ocean plates subduct into magma.",
+        actions: [
+          A({ id: "ecut", kind: "diagram", text: "Earth Layers", expr: "concentric", items: ["Inner Core", "Outer Core", "Mantle", "Crust"], at: { col: 0, row: 0, w: 6, h: 3 }, cue: "concentric layers", color: "orange" }),
+          A({ id: "mkt", kind: "sim", text: "Supply & Demand", expr: "supply_demand", at: { col: 6, row: 0, w: 6, h: 3 }, cue: "market equilibrium", color: "green" }),
+          A({ id: "snd", kind: "sim", text: "Sound Wave", expr: "sound_longitudinal", at: { col: 0, row: 3, w: 6, h: 3 }, cue: "compress air molecules", color: "blue" }),
+          A({ id: "tec", kind: "sim", text: "Plate Tectonics", expr: "tectonics", at: { col: 6, row: 3, w: 6, h: 3 }, cue: "subduct into magma", color: "red" }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "c14",
+    kind: "chapter",
+    title: "Cells, Atoms, Rockets & Crypto",
+    segments: [
+      {
+        id: "c14-0",
+        sig: "",
+        narration: "Watch a cell divide in mitosis, quantum electrons leap between shells, a two-stage rocket reach orbit, and public-key encryption scramble secrets safely past spies.",
+        actions: [
+          A({ id: "mit", kind: "sim", text: "Cell Mitosis", expr: "mitosis", at: { col: 0, row: 0, w: 6, h: 3 }, cue: "cell divide in mitosis", color: "green" }),
+          A({ id: "orb", kind: "sim", text: "Quantum Orbitals", expr: "atom_orbitals", at: { col: 6, row: 0, w: 6, h: 3 }, cue: "electrons leap", color: "purple" }),
+          A({ id: "rkt", kind: "sim", text: "Rocket Staging", expr: "rocket_staging", at: { col: 0, row: 3, w: 6, h: 3 }, cue: "rocket reach orbit", color: "blue" }),
+          A({ id: "enc", kind: "sim", text: "Public-Key Crypto", expr: "encryption", at: { col: 6, row: 3, w: 6, h: 3 }, cue: "scramble secrets", color: "purple" }),
+        ],
+      },
+    ],
+  },
+  {
+    id: "c15",
+    kind: "chapter",
+    title: "Heart, Climate & Blockchain",
+    segments: [
+      {
+        id: "c15-0",
+        sig: "",
+        narration: "Feel a four-chamber heart pump blood in sync with an ECG trace, see carbon dioxide trap infrared heat in the greenhouse effect, and watch a tamper cascade break a blockchain ledger.",
+        actions: [
+          A({ id: "hrt", kind: "sim", text: "Cardiac Pump & ECG", expr: "heart_pump", at: { col: 0, row: 0, w: 6, h: 3 }, cue: "four-chamber heart", color: "red" }),
+          A({ id: "gh", kind: "sim", text: "Greenhouse Effect", expr: "greenhouse", at: { col: 6, row: 0, w: 6, h: 3 }, cue: "trap infrared heat", color: "orange" }),
+          A({ id: "blk", kind: "sim", text: "Blockchain Ledger", expr: "blockchain", at: { col: 1, row: 3, w: 10, h: 3 }, cue: "break a blockchain", color: "green" }),
+        ],
+      },
+    ],
+  },
+  {
     id: "recap",
     kind: "recap",
     title: "Recap",

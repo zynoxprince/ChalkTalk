@@ -2,15 +2,21 @@
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BoardStage, type StageMode } from "./BoardStage";
-import { SidePanel, type ChatMessage } from "./SidePanel";
+import { ExploreBar } from "./ExploreBar";
+import { SidePanel, type ChatMessage, type PanelTab } from "./SidePanel";
 import { Logo } from "./Logo";
 import { Captions } from "@/components/player/Captions";
-import { Controls, fmt } from "@/components/player/Controls";
+import { Controls, fmt, nextRate } from "@/components/player/Controls";
 import { Icon } from "@/components/ui/Icon";
+import { DEFAULT_EXPLORE, detectExploreCapabilities, type ExploreOverrides } from "@/lib/board/explore";
 import { frameAt } from "@/lib/board/state";
+import { BOARD_THEMES, THEME_ORDER, type BoardTheme } from "@/lib/board/themes";
 import type { TimedElement, Timeline } from "@/lib/board/timeline";
+import { exportBoardPng } from "@/lib/client/exportBoard";
 import { playAnswer, postJson, type AnswerPlayback, type LessonSession, type SessionState } from "@/lib/client/session";
 import type { AnswerMode, Scene } from "@/lib/lesson/schema";
+import { PLAYBACK_RATES } from "@/lib/player/player";
+import { detectSfxCues, MotionSfx } from "@/lib/player/sfx";
 import { usePlayback } from "@/lib/player/usePlayback";
 
 interface AnswerResponse {
@@ -32,26 +38,138 @@ function useSessionState(session: LessonSession): SessionState {
   return useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
 }
 
-export function LessonView({ session, onHome, onNewLesson }: { session: LessonSession; onHome: () => void; onNewLesson: (topic: string) => void }) {
+export function LessonView({
+  session,
+  theme,
+  onSelectTheme,
+  onCycleTheme,
+  onHome,
+  onNewLesson,
+}: {
+  session: LessonSession;
+  theme: BoardTheme;
+  onSelectTheme?: (next: BoardTheme) => void;
+  onCycleTheme: () => void;
+  onHome: () => void;
+  onNewLesson: (topic: string) => void;
+}) {
   const s = useSessionState(session);
   const main = usePlayback(session.player);
   const [captions, setCaptions] = useState(true);
+  const [sfxEnabled, setSfxEnabled] = useState(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [quizOpen, setQuizOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<PanelTab>("chapters");
   const [pointedAt, setPointedAt] = useState<{ id: string; label: string | null } | null>(null);
   const [answer, setAnswer] = useState<ActiveAnswer | null>(null);
   const [answerTl, setAnswerTl] = useState<Timeline | null>(null);
   const [busy, setBusy] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [exploreOpen, setExploreOpen] = useState(false);
+  const [exploreRunning, setExploreRunning] = useState(true);
+  const [explore, setExplore] = useState<ExploreOverrides>(DEFAULT_EXPLORE);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [savedPng, setSavedPng] = useState(false);
   const ans = usePlayback(answer?.playback.player ?? null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const boardSvgRef = useRef<SVGSVGElement | null>(null);
+  const answerRef = useRef<ActiveAnswer | null>(null);
   const history = useRef<{ q: string; a: string }[]>([]);
   const counter = useRef(0);
+  const sfxRef = useRef<MotionSfx | null>(null);
+  const prevSfxTime = useRef(0);
+
+  // Subtle procedural motion SFX synced to visual timeline events.
+  useEffect(() => {
+    if (!sfxRef.current) sfxRef.current = new MotionSfx(() => session.audioContext);
+    const activePlay = answer && answerTl ? ans.state === "playing" : main.state === "playing";
+    const tNow = answer && answerTl ? ans.time : main.time;
+    const tlNow = answer && answerTl ? answerTl : s.timeline;
+    const muted = answer && answerTl ? ans.muted : main.muted;
+    const prev = prevSfxTime.current;
+    prevSfxTime.current = tNow;
+    if (!sfxEnabled || muted || !activePlay || !tlNow) return;
+    const cues = detectSfxCues(tlNow, prev, tNow);
+    for (const cue of cues) sfxRef.current.play(cue);
+  }, [session, s.timeline, answer, answerTl, main.time, main.state, main.muted, ans.time, ans.state, ans.muted, sfxEnabled]);
+
+  // Always dispose any playing answer audio & in-flight TTS fetches on unmount.
+  useEffect(() => {
+    answerRef.current = answer;
+  }, [answer]);
+  useEffect(
+    () => () => {
+      answerRef.current?.playback.dispose();
+    },
+    [],
+  );
+
+  // Sync native fullscreen exit (e.g. pressing Escape in native fullscreen).
+  useEffect(() => {
+    const onFs = () => {
+      if (!document.fullscreenElement) setFullscreen(false);
+    };
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  // Live 60fps simulation clock while user explores a paused board in Sandbox mode!
+  useEffect(() => {
+    if (!exploreOpen || !exploreRunning || main.state === "playing") return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      setExplore((cur) => ({ ...cur, liveOffset: cur.liveOffset + dt }));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [exploreOpen, exploreRunning, main.state]);
 
   const tl = s.timeline;
   const answering = !!answer && !!answerTl;
   const activeTl = answering ? answerTl : tl;
   const activeTime = answering ? ans.time : main.time;
   const frame = useMemo(() => (activeTl ? frameAt(activeTl, activeTime) : null), [activeTl, activeTime]);
+  const exploreCapabilities = useMemo(() => detectExploreCapabilities(frame?.items.map((it) => it.el) ?? []), [frame]);
+  const activeExplore = exploreOpen && !answering && main.state !== "playing" ? explore : undefined;
+
+  const openExplore = () => {
+    if (!exploreCapabilities.available || answering) return;
+    session.player.pause();
+    setExploreOpen(true);
+    setExploreRunning(true);
+  };
+
+  const closeExplore = () => {
+    setExploreOpen(false);
+    setExplore(DEFAULT_EXPLORE);
+  };
+
+  const handleSavePng = async () => {
+    const ok = await exportBoardPng(boardSvgRef.current, s.title || s.topic, BOARD_THEMES[theme]?.bg);
+    if (ok) {
+      setSavedPng(true);
+      setTimeout(() => setSavedPng(false), 1800);
+    }
+  };
+
+  const handleShareLink = async () => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("topic", s.topic);
+    url.searchParams.set("level", s.level);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
 
   const mode: StageMode =
     s.phase === "planning"
@@ -66,7 +184,7 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
 
   const endAnswer = (resume: boolean) => {
     if (!answer) return;
-    answer.playback.player.dispose();
+    answer.playback.dispose();
     setAnswer(null);
     setAnswerTl(null);
     if (resume) withAudio(() => session.player.play());
@@ -75,7 +193,9 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
   const ask = async (text: string) => {
     const t = session.player.time();
     session.player.pause();
+    if (fullscreen) exitFullscreen();
     if (answer) endAnswer(false);
+    setPanelTab("ask");
     const id = `answer-${++counter.current}`;
     const about = pointedAt?.label ?? null;
     setMessages((m) => [...m, { id: `${id}-q`, role: "user", text, about }, { id, role: "answer", status: "thinking", text: "" }]);
@@ -105,7 +225,10 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
       setMessages((m) => m.map((x) => (x.id === id ? { id, role: "answer", status: "done", text: res.reply, confidence: res.confidence, newLessonTopic: res.newLessonTopic } : x)));
       if (res.scene && res.scene.segments.length) {
         const fresh = res.mode === "new_board";
-        const playback = playAnswer(res.scene, fresh ? [] : session.boardAt(t), session.audioContext, setAnswerTl, session.fallbackNarrator);
+        const playback = playAnswer(res.scene, fresh ? [] : session.boardAt(t), session.audioContext, setAnswerTl, session.fallbackNarrator, {
+          rate: session.player.playbackRate,
+          muted: session.player.muted,
+        });
         setAnswer({ playback, resumeAt: t, question: text, fresh });
         setAnswerTl(playback.timeline);
         playback.player.play();
@@ -119,24 +242,55 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
   };
 
   const [draft, setDraft] = useState("");
+  const openAskComposer = () => {
+    session.player.pause();
+    if (fullscreen) exitFullscreen();
+    setPanelTab("ask");
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
   const askAbout = (el: TimedElement) => {
     session.player.pause();
+    if (fullscreen) exitFullscreen();
     setPointedAt({ id: el.id, label: el.label });
     setDraft(`Can you explain “${el.label}” in more detail?`);
+    setPanelTab("ask");
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
   const openQuiz = () => {
-    if (!quizOpen) setMessages((m) => [...m, { id: "quiz", role: "quiz" }]);
-    setQuizOpen(true);
+    if (fullscreen) exitFullscreen();
+    setPanelTab("quiz");
   };
 
   const rewatch = (chapter: number) => {
     const sc = tl?.scenes.find((x) => x.id === `c${chapter}`);
     if (!sc) return;
     endAnswer(false);
+    setPanelTab("chapters");
     session.player.seek(sc.start);
-    session.player.play();
+    withAudio(() => session.player.play());
+  };
+
+  const exitFullscreen = () => {
+    setFullscreen(false);
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (fullscreen) {
+      exitFullscreen();
+    } else {
+      setFullscreen(true);
+      const el = stageRef.current;
+      if (el && typeof el.requestFullscreen === "function") {
+        el.requestFullscreen().catch(() => {
+          // iOS Safari fallback: CSS fixed theater overlay is already active via `fullscreen = true`.
+        });
+      }
+    }
   };
 
   const controls = answering ? answer!.playback.player : session.player;
@@ -146,21 +300,44 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
     session.unlock().finally(fn);
   };
 
+  const setRateBoth = (next: number) => {
+    session.player.setPlaybackRate(next);
+    answer?.playback.player.setPlaybackRate(next);
+  };
+
+  const toggleMuteBoth = () => {
+    const nextMuted = !controls.muted;
+    session.player.setMuted(nextMuted);
+    answer?.playback.player.setMuted(nextMuted);
+  };
+
   /* --------------------------- keyboard shortcuts ------------------------ */
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null;
     const typing = el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.isContentEditable);
     if (e.key === "Escape") {
-      if (answering) endAnswer(true);
+      if (helpOpen) setHelpOpen(false);
+      else if (exploreOpen) closeExplore();
+      else if (fullscreen) exitFullscreen();
+      else if (answering) endAnswer(true);
       else if (typing) el?.blur();
       return;
     }
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "h" || e.key === "H") {
+      e.preventDefault();
+      setHelpOpen((v) => !v);
+      return;
+    }
     if (e.key === " " || e.key === "k") {
       if (el && (el.tagName === "BUTTON" || el.getAttribute("role") === "slider")) return;
       e.preventDefault();
+      if (exploreOpen) closeExplore();
       withAudio(() => controls.toggle());
+    } else if (e.key === "e") {
+      if (exploreOpen) closeExplore();
+      else openExplore();
     } else if (e.key === "ArrowRight" || e.key === "l") {
       if (el?.getAttribute("role") === "slider") return;
       controls.seek(controls.time() + 5);
@@ -169,10 +346,23 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
       controls.seek(controls.time() - 5);
     } else if (e.key === "c") {
       setCaptions((c) => !c);
+    } else if (e.key === "s") {
+      setSfxEnabled((v) => !v);
+    } else if (e.key === "m") {
+      toggleMuteBoth();
+    } else if (e.key === "f") {
+      toggleFullscreen();
+    } else if (e.key === "t") {
+      onCycleTheme();
+    } else if (e.key === ">" || e.key === ".") {
+      const idx = PLAYBACK_RATES.findIndex((r) => Math.abs(r - controls.playbackRate) < 0.01);
+      setRateBoth(PLAYBACK_RATES[Math.min(PLAYBACK_RATES.length - 1, Math.max(0, idx) + 1)]);
+    } else if (e.key === "<" || e.key === ",") {
+      const idx = PLAYBACK_RATES.findIndex((r) => Math.abs(r - controls.playbackRate) < 0.01);
+      setRateBoth(PLAYBACK_RATES[Math.max(0, (idx < 0 ? 1 : idx) - 1)]);
     } else if (e.key === "/" || e.key === "?") {
       e.preventDefault();
-      session.player.pause();
-      inputRef.current?.focus();
+      openAskComposer();
     } else if (e.key === "r") {
       withAudio(() => controls.restart());
     }
@@ -192,20 +382,82 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
     ...messages,
   ];
 
+  const themePalette = BOARD_THEMES[theme] ?? BOARD_THEMES.paper;
+  const themeLabel = themePalette.label;
+
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[1500px] flex-col gap-3 p-3 sm:p-4 lg:h-dvh lg:gap-4">
-      <header className="flex shrink-0 items-center gap-3">
+    <div className="mx-auto flex h-dvh w-full max-w-[1520px] flex-col gap-2 overflow-hidden px-2.5 pb-2 pt-2 sm:gap-3 sm:p-4 lg:gap-4 [@media(max-height:520px)]:h-auto [@media(max-height:520px)]:min-h-dvh [@media(max-height:520px)]:overflow-visible">
+      <header className="flex shrink-0 items-center gap-2 sm:gap-3">
         <button type="button" onClick={onHome} className="shrink-0 rounded-lg focus-visible:outline-2 focus-visible:outline-accent" aria-label="ChalkTalk home">
           <Logo />
         </button>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-ink/80 sm:text-base">{s.title || s.topic}</p>
+          <p className="truncate text-xs font-medium text-ink/80 sm:text-base">{s.title || s.topic}</p>
         </div>
-        <span className={`hidden shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium sm:flex ${s.source === "sample" ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"}`}>
+        {/* Segmented theme switcher on sm+ so Chalkboard & Studio Dark Mode are immediately discoverable */}
+        <div className="hidden shrink-0 items-center rounded-full border border-black/10 bg-white/90 p-0.5 sm:flex" role="group" aria-label="Board theme">
+          {THEME_ORDER.map((id) => {
+            const p = BOARD_THEMES[id];
+            const active = theme === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => (onSelectTheme ? onSelectTheme(id) : onCycleTheme())}
+                aria-pressed={active}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                  active ? "bg-ink text-white shadow-xs" : "text-ink/65 hover:text-ink"
+                }`}
+              >
+                <span className="size-2.5 rounded-full border border-black/20" style={{ backgroundColor: p.bg }} />
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+        {/* Compact cycling pill on narrow phones */}
+        <button
+          type="button"
+          onClick={onCycleTheme}
+          title={`Switch board theme (${THEME_ORDER.join(" / ")})`}
+          aria-label={`Board theme: ${themeLabel}. Tap to switch`}
+          className="flex shrink-0 items-center gap-1 rounded-full border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-ink/75 transition hover:bg-black/5 active:scale-95 sm:hidden"
+        >
+          <span className="size-2.5 rounded-full border border-black/20" style={{ backgroundColor: themePalette.bg }} />
+          <span>{themeLabel}</span>
+        </button>
+        <span className={`hidden shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium md:flex ${s.source === "sample" ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"}`}>
           <span className={`size-1.5 rounded-full ${s.source === "sample" ? "bg-amber-500" : "bg-green-500"}`} />
-          {s.source === "sample" ? "Sample lesson" : "Live AI lesson"}
+          {s.source === "sample" ? "Sample" : "Live AI"}
         </span>
-        <button type="button" onClick={onHome} className="flex shrink-0 items-center gap-1.5 rounded-full border border-black/10 bg-white px-3 py-1.5 text-sm font-medium hover:bg-black/5">
+        {/* Save Board PNG Snapshot & Share Link (desktop/tablet header — zero phone clutter) */}
+        <button
+          type="button"
+          onClick={handleSavePng}
+          disabled={!tl}
+          title="Save current board as 1600×900 PNG"
+          aria-label="Save board snapshot as PNG"
+          className="hidden shrink-0 items-center gap-1 rounded-full border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-ink/75 transition hover:bg-black/5 active:scale-95 disabled:opacity-40 md:flex"
+        >
+          <Icon name={savedPng ? "check" : "download"} className="size-3.5" />
+          <span className="hidden xl:inline">{savedPng ? "Saved!" : "PNG"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleShareLink}
+          title="Copy shareable lesson link"
+          aria-label="Copy shareable lesson link"
+          className="hidden shrink-0 items-center gap-1 rounded-full border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-ink/75 transition hover:bg-black/5 active:scale-95 md:flex"
+        >
+          <Icon name={copiedLink ? "check" : "share"} className="size-3.5" />
+          <span className="hidden xl:inline">{copiedLink ? "Copied!" : "Share"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onHome}
+          aria-label="New lesson"
+          className="flex shrink-0 items-center gap-1.5 rounded-full border border-black/10 bg-white p-1.5 text-sm font-medium transition hover:bg-black/5 active:scale-95 sm:px-3 sm:py-1.5"
+        >
           <Icon name="plus" className="size-4" /> <span className="hidden sm:inline">New lesson</span>
         </button>
       </header>
@@ -213,26 +465,121 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
       {s.phase === "error" ? (
         <ErrorCard state={s} onHome={onHome} onRetry={() => onNewLesson(s.topic)} />
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-4">
-          <section className="flex flex-col gap-2 lg:min-h-0 lg:overflow-y-auto" aria-label="Lesson">
-            <BoardStage
-              mode={mode}
-              timeline={tl}
-              time={answering ? answer!.resumeAt : main.time}
-              state={main.state}
-              overlay={answering && answerTl ? { timeline: answerTl, time: ans.time } : null}
-              answerTimeline={answerTl}
-              answerTime={ans.time}
-              focusedId={pointedAt?.id ?? null}
-              onAsk={askAbout}
-              onPlay={() => withAudio(() => session.player.play())}
-              onReplay={() => withAudio(() => session.player.restart())}
-              onQuiz={s.quiz.length ? openQuiz : undefined}
-              onBackToLesson={() => endAnswer(true)}
-              hasQuiz={s.quiz.length > 0}
-            />
-            {captions && <Captions segment={frame?.segment ?? null} wordIndex={frame?.wordIndex ?? -1} className="px-2" />}
-            <div className="rounded-2xl border border-black/10 bg-white/80 px-2 py-1.5 shadow-sm sm:px-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 sm:gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-4">
+          {/* Player Stage: fixed/pinned upper stage on phones, left studio column on desktop, or edge-to-edge theater in fullscreen */}
+          <section
+            ref={stageRef}
+            className={
+              fullscreen
+                ? "fixed inset-0 z-50 flex flex-col justify-between bg-[#0c1018] p-2 sm:p-4"
+                : "flex shrink-0 flex-col gap-1.5 sm:gap-2 lg:min-h-0 lg:overflow-hidden"
+            }
+            aria-label="Lesson"
+          >
+            {fullscreen && (
+              <div className="mb-1 flex shrink-0 items-center justify-between gap-2 px-1 text-white/90">
+                <div className="flex min-w-0 items-center gap-2">
+                  <p className="truncate text-sm font-semibold">{s.title || s.topic}</p>
+                  {frame?.scene?.title && frame.scene.title !== (s.title || s.topic) && (
+                    <span className="hidden truncate rounded-full bg-white/10 px-2.5 py-0.5 text-xs text-white/75 sm:inline">{frame.scene.title}</span>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="hidden items-center rounded-full bg-white/10 p-0.5 sm:flex" role="group" aria-label="Fullscreen board theme">
+                    {THEME_ORDER.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => (onSelectTheme ? onSelectTheme(id) : onCycleTheme())}
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${theme === id ? "bg-white text-ink" : "text-white/75 hover:text-white"}`}
+                      >
+                        {BOARD_THEMES[id].label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={exitFullscreen}
+                    className="flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white backdrop-blur transition hover:bg-white/25"
+                  >
+                    <Icon name="minimize" className="size-3.5" /> Exit
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className={fullscreen ? "relative flex min-h-0 flex-1 items-center justify-center" : "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col"}>
+              <BoardStage
+                mode={mode}
+                timeline={tl}
+                time={answering ? answer!.resumeAt : main.time}
+                precomputedFrame={!answering ? frame : undefined}
+                state={main.state}
+                overlay={answering && answerTl ? { timeline: answerTl, time: ans.time } : null}
+                answerTimeline={answerTl}
+                answerTime={ans.time}
+                focusedId={pointedAt?.id ?? null}
+                theme={theme}
+                fullscreen={fullscreen}
+                explore={activeExplore}
+                exploreOpen={exploreOpen && !answering && main.state !== "playing"}
+                exploreCapabilities={exploreCapabilities}
+                onToggleExplore={openExplore}
+                svgRef={boardSvgRef}
+                suggestions={s.suggestions}
+                onAsk={askAbout}
+                onPlay={() => {
+                  if (exploreOpen) closeExplore();
+                  withAudio(() => session.player.play());
+                }}
+                onToggle={() => {
+                  if (exploreOpen) closeExplore();
+                  withAudio(() => controls.toggle());
+                }}
+                onSeekRelative={(delta) => {
+                  if (exploreOpen) closeExplore();
+                  controls.seek(controls.time() + delta);
+                }}
+                onReplay={() => {
+                  if (exploreOpen) closeExplore();
+                  withAudio(() => session.player.restart());
+                }}
+                onQuiz={s.quiz.length ? openQuiz : undefined}
+                onNewLesson={onNewLesson}
+                onBackToLesson={() => endAnswer(true)}
+                hasQuiz={s.quiz.length > 0}
+              />
+            </div>
+
+            {exploreOpen && !answering && main.state !== "playing" && exploreCapabilities.available && (
+              <ExploreBar
+                capabilities={exploreCapabilities}
+                value={explore}
+                running={exploreRunning}
+                darkSurface={fullscreen}
+                onChange={setExplore}
+                onToggleRunning={() => setExploreRunning((r) => !r)}
+                onReset={() => setExplore(DEFAULT_EXPLORE)}
+                onClose={closeExplore}
+              />
+            )}
+
+            {captions && (
+              <Captions
+                segment={frame?.segment ?? null}
+                wordIndex={frame?.wordIndex ?? -1}
+                variant={fullscreen ? "overlay" : "inline"}
+                className={fullscreen ? "mt-1.5 shrink-0" : "px-1 sm:px-2"}
+              />
+            )}
+
+            <div
+              className={
+                fullscreen
+                  ? "mt-2 shrink-0 rounded-2xl border border-white/15 bg-black/65 px-3 py-2 backdrop-blur-md"
+                  : "rounded-2xl border border-black/10 bg-white/90 px-2.5 py-1.5 shadow-sm sm:px-3.5 sm:py-2"
+              }
+            >
               <Controls
                 state={snap.state}
                 time={snap.time}
@@ -241,22 +588,48 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
                 complete={answering ? !!answerTl?.complete : !!tl?.complete}
                 chapters={answering ? [] : chapters}
                 captions={captions}
+                sfx={sfxEnabled}
+                rate={snap.rate}
+                muted={snap.muted}
+                theme={theme}
+                fullscreen={fullscreen}
+                darkSurface={fullscreen}
                 disabled={s.phase === "planning"}
-                onToggle={() => withAudio(() => controls.toggle())}
-                onRestart={() => withAudio(() => controls.restart())}
-                onSeek={(t) => controls.seek(t)}
-                onCaptions={() => setCaptions((c) => !c)}
-                onAsk={() => {
-                  session.player.pause();
-                  inputRef.current?.focus();
+                onToggle={() => {
+                  if (exploreOpen) closeExplore();
+                  withAudio(() => controls.toggle());
                 }}
+                onRestart={() => {
+                  if (exploreOpen) closeExplore();
+                  withAudio(() => controls.restart());
+                }}
+                onSeek={(t) => {
+                  if (exploreOpen) closeExplore();
+                  controls.seek(t);
+                }}
+                onCaptions={() => setCaptions((c) => !c)}
+                onToggleSfx={() => setSfxEnabled((v) => !v)}
+                onCycleRate={() => setRateBoth(nextRate(snap.rate))}
+                onToggleMute={toggleMuteBoth}
+                onCycleTheme={onCycleTheme}
+                onToggleFullscreen={toggleFullscreen}
+                onAsk={openAskComposer}
                 askLabel="Raise hand"
               />
             </div>
-            <p className="hidden px-2 text-xs text-ink/45 lg:block">
-              Shortcuts: <kbd className="font-mono">Space</kbd> play/pause · <kbd className="font-mono">←</kbd>/<kbd className="font-mono">→</kbd> 5 s · <kbd className="font-mono">/</kbd> ask ·{" "}
-              <kbd className="font-mono">C</kbd> captions · <kbd className="font-mono">R</kbd> restart
-            </p>
+
+            {!fullscreen && (
+              <button
+                type="button"
+                onClick={() => setHelpOpen(true)}
+                className="hidden items-center gap-1 px-2 text-left text-xs text-ink/45 transition hover:text-ink/80 lg:inline-flex"
+                title="View all keyboard shortcuts (H)"
+              >
+                <span>
+                  Shortcuts: <kbd className="font-mono">Space</kbd> play · <kbd className="font-mono">←</kbd>/<kbd className="font-mono">→</kbd> 5s · <kbd className="font-mono">E</kbd> explore · <kbd className="font-mono">F</kbd> fullscreen · <kbd className="font-mono">T</kbd> theme · <kbd className="font-mono">/</kbd> ask · <kbd className="font-mono">H</kbd> all shortcuts
+                </span>
+              </button>
+            )}
           </section>
 
           <SidePanel
@@ -266,6 +639,8 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
             time={main.time}
             pointedAt={pointedAt}
             busy={busy}
+            tab={panelTab}
+            onTabChange={setPanelTab}
             inputRef={inputRef}
             draft={draft}
             onDraft={setDraft}
@@ -280,7 +655,58 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
             onRetryChapter={(i) => session.retryChapter(i)}
             onInputFocus={() => session.player.pause()}
             onOpenQuiz={s.quiz.length ? openQuiz : undefined}
+            onQuizCorrect={() => {
+              if (sfxEnabled && !main.muted) sfxRef.current?.chime();
+            }}
           />
+        </div>
+      )}
+
+      {helpOpen && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Keyboard shortcuts"
+          onClick={() => setHelpOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-black/10 bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-hand text-2xl font-bold text-ink">Keyboard Shortcuts</h2>
+              <button
+                type="button"
+                onClick={() => setHelpOpen(false)}
+                aria-label="Close shortcuts"
+                className="grid size-8 place-items-center rounded-full text-ink/55 transition hover:bg-black/5 hover:text-ink"
+              >
+                <Icon name="x" className="size-4" />
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+              {[
+                ["Space / K", "Play or pause"],
+                ["← / → (J / L)", "Seek ±5 seconds"],
+                ["< / >", "Change speed"],
+                ["E", "Explore Sandbox"],
+                ["F", "Fullscreen theater"],
+                ["T", "Switch board theme"],
+                ["C", "Toggle captions"],
+                ["M", "Mute narration"],
+                ["S", "Toggle motion SFX"],
+                ["/", "Ask tutor"],
+                ["R", "Restart lesson"],
+                ["H / Esc", "Toggle / close help"],
+              ].map(([key, desc]) => (
+                <div key={key} className="flex items-center justify-between gap-2 rounded-lg bg-black/[0.03] px-2.5 py-1.5">
+                  <span className="text-ink/75">{desc}</span>
+                  <kbd className="shrink-0 rounded border border-black/15 bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">{key}</kbd>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -290,7 +716,7 @@ export function LessonView({ session, onHome, onNewLesson }: { session: LessonSe
 function ErrorCard({ state, onHome, onRetry }: { state: SessionState; onHome: () => void; onRetry: () => void }) {
   const refused = !!state.refusal;
   return (
-    <div className="grid flex-1 place-items-center">
+    <div className="grid flex-1 place-items-center p-4">
       <div className="max-w-md rounded-2xl border border-black/10 bg-white p-6 text-center shadow-sm">
         <p className="font-hand text-3xl font-bold">{refused ? "Let's pick another topic" : "That didn't work"}</p>
         <p className="mt-2 text-sm text-ink/70">{state.error}</p>

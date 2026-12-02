@@ -1,7 +1,7 @@
 import { config } from "@/lib/server/env";
 import { AIError, generateStructured, streamStructured } from "@/lib/server/openrouter";
 import { signNarration } from "@/lib/server/sign";
-import { askPrompt, chapterPrompt, hookPrompt, outlinePrompt, planPrompt, recapPrompt, SYSTEM_PROMPT, type AskContext } from "./prompts";
+import { askPrompt, chapterPrompt, HOOK_SYSTEM_PROMPT, hookPrompt, outlinePrompt, planPrompt, recapPrompt, SYSTEM_PROMPT, type AskContext } from "./prompts";
 import { repairSegments } from "./repair";
 import { PlanStream, SegmentStream, type EarlyVoice } from "./segment-stream";
 import {
@@ -56,22 +56,24 @@ export function openerSegment(topic: string): Segment {
 export async function generateHook(topic: string, level: Level): Promise<{ refusal: string | null; segment: Segment | null }> {
   const hook = await generateStructured({
     model: config.lessonModel,
-    system: SYSTEM_PROMPT,
+    system: HOOK_SYSTEM_PROMPT,
     user: hookPrompt(topic, level),
     schema: HookSchema,
     name: "lesson_hook",
-    maxTokens: 3000,
+    maxTokens: 1200,
     reasoning: config.lessonReasoning,
     label: "hook",
   });
   if (hook.refusal) return { refusal: hook.refusal, segment: null };
   const narration = hook.narration.trim();
+  const words = narration.split(/\s+/);
   const [segment] = repairSegments(
     [
       {
         narration,
         actions: [
-          { id: "hero", kind: "icon", cue: narration.split(/\s+/).slice(0, 3).join(" "), text: hook.caption, items: null, icon: hook.icon, at: { col: 0, row: 1, w: 4, h: 4 }, from: null, to: null, target: null, color: "blue", expr: null },
+          { id: "hero", kind: "icon", cue: words.slice(0, 3).join(" "), text: hook.caption, items: null, icon: hook.icon, at: { col: 0, row: 1, w: 4, h: 4 }, from: null, to: null, target: null, color: "blue", expr: null },
+          { id: "hero_float", kind: "float", cue: words.slice(Math.min(3, Math.max(0, words.length - 1)), 6).join(" ") || words[0] || "", text: null, items: null, icon: null, at: null, from: null, to: null, target: "hero", color: null, expr: null },
         ],
       },
     ],
@@ -115,7 +117,7 @@ export function agendaSegment(outline: Outline, index = 1): Segment {
         ],
       },
     ],
-    { sceneId: "intro", sign: signNarration, maxSegments: 1, startIndex: index, seen: new Set(["hero"]) },
+    { sceneId: "intro", sign: signNarration, maxSegments: 1, startIndex: index, seen: new Set(["hero", "hero_float"]) },
   );
   return segment;
 }

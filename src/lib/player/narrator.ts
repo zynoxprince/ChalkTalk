@@ -7,7 +7,7 @@
  */
 
 export interface Narrator {
-  speak(id: string, text: string): void;
+  speak(id: string, text: string, rate?: number): void;
   isSpeaking(id: string): boolean;
   cancel(): void;
 }
@@ -42,12 +42,12 @@ export class BrowserNarrator implements Narrator {
     this.voice = voices.find((v) => v.lang === "en-US") ?? voices[0] ?? null;
   }
 
-  speak(id: string, text: string) {
+  speak(id: string, text: string, rate = 1) {
     this.cancel();
     if (!text.trim()) return;
     const u = new SpeechSynthesisUtterance(text);
     if (this.voice) u.voice = this.voice;
-    u.rate = 1;
+    u.rate = Math.min(2.5, Math.max(0.5, rate));
     u.pitch = 1;
     const done = () => {
       if (this.current === id) this.current = null;

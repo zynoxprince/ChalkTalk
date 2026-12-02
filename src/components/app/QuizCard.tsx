@@ -5,22 +5,60 @@ import { Icon } from "@/components/ui/Icon";
 import type { QuizItem } from "@/lib/lesson/schema";
 
 /** Three quick questions; wrong answers link back to the part of the lesson that covers them. */
-export function QuizCard({ quiz, chapterTitles, onRewatch }: { quiz: QuizItem[]; chapterTitles: string[]; onRewatch: (chapter: number) => void }) {
+export function QuizCard({
+  quiz,
+  chapterTitles,
+  onRewatch,
+  onCorrect,
+}: {
+  quiz: QuizItem[];
+  chapterTitles: string[];
+  onRewatch: (chapter: number) => void;
+  onCorrect?: () => void;
+}) {
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [score, setScore] = useState(0);
   const done = index >= quiz.length;
 
   if (done) {
+    const stellar = score >= Math.max(1, quiz.length - 1);
     return (
-      <div className="rounded-xl border border-black/10 bg-white p-4">
-        <p className="flex items-center gap-2 font-semibold">
+      <div className="relative overflow-hidden rounded-xl border border-black/10 bg-white p-4">
+        {stellar && (
+          <svg viewBox="0 0 240 64" className="pointer-events-none absolute inset-x-0 top-0 h-14 w-full opacity-80" aria-hidden>
+            {[
+              [22, 16, "#f59e0b"],
+              [52, 26, "#3b82f6"],
+              [84, 14, "#22c55e"],
+              [120, 22, "#a855f7"],
+              [154, 14, "#ec4899"],
+              [188, 24, "#06b6d4"],
+              [216, 16, "#f97316"],
+            ].map(([cx, cy, fill], idx) => (
+              <g key={idx}>
+                <circle cx={cx as number} cy={cy as number} r={idx % 2 === 0 ? 4 : 3} fill={fill as string} opacity={0.85} />
+                <rect
+                  x={(cx as number) + 8}
+                  y={(cy as number) + 10}
+                  width={6}
+                  height={3}
+                  rx={1.5}
+                  fill={fill as string}
+                  opacity={0.7}
+                  transform={`rotate(${(idx * 37) % 180} ${(cx as number) + 11} ${(cy as number) + 11})`}
+                />
+              </g>
+            ))}
+          </svg>
+        )}
+        <p className="relative flex items-center gap-2 font-semibold">
           <Icon name="trophy" className="size-5 text-amber-500" /> You got {score} of {quiz.length}
         </p>
-        <p className="mt-1 text-sm text-ink/70">
+        <p className="relative mt-1 text-sm text-ink/70">
           {score === quiz.length ? "Perfect — that idea is yours now." : "Nice work. Rewatch a part or ask the tutor about anything that's still fuzzy."}
         </p>
-        <button type="button" className="mt-3 text-sm font-medium text-accent hover:underline" onClick={() => { setIndex(0); setPicked(null); setScore(0); }}>
+        <button type="button" className="relative mt-3 text-sm font-medium text-accent hover:underline" onClick={() => { setIndex(0); setPicked(null); setScore(0); }}>
           Try again
         </button>
       </div>
@@ -32,9 +70,21 @@ export function QuizCard({ quiz, chapterTitles, onRewatch }: { quiz: QuizItem[];
   const correct = picked === q.answer;
   return (
     <div className="rounded-xl border border-black/10 bg-white p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">
-        Question {index + 1} of {quiz.length}
-      </p>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">
+          Question {index + 1} of {quiz.length}
+        </p>
+        <div className="flex items-center gap-1" aria-hidden>
+          {quiz.map((_, qi) => (
+            <span
+              key={qi}
+              className={`h-1.5 rounded-full transition-all ${
+                qi < index ? "w-4 bg-green-500" : qi === index ? "w-5 bg-accent" : "w-2 bg-black/15"
+              }`}
+            />
+          ))}
+        </div>
+      </div>
       <p className="mt-1 font-medium leading-snug">{q.question}</p>
       <div className="mt-3 flex flex-col gap-2" role="radiogroup" aria-label={q.question}>
         {q.options.map((opt, i) => {
@@ -56,7 +106,10 @@ export function QuizCard({ quiz, chapterTitles, onRewatch }: { quiz: QuizItem[];
               disabled={answered}
               onClick={() => {
                 setPicked(i);
-                if (i === q.answer) setScore((s) => s + 1);
+                if (i === q.answer) {
+                  setScore((s) => s + 1);
+                  onCorrect?.();
+                }
               }}
               className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-left text-sm transition ${tone}`}
             >

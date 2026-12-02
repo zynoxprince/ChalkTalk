@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FIXTURE_SCENES } from "@/lib/lesson/fixture";
 import { layoutScene, Occupancy, parseBars, placeCell, cellRect } from "@/lib/board/layout";
 import { cameraAt, frame, FULL_VIEW, MAX_ZOOM, planCamera } from "@/lib/board/camera";
+import { detectExploreCapabilities, effectiveSimTime } from "@/lib/board/explore";
 import { countsUp, formatNumber, parseNumber } from "@/lib/board/anim";
 import type { Action } from "@/lib/lesson/schema";
 import { compileTimeline, findCue, fractionAt, type AudioInfo } from "@/lib/board/timeline";
@@ -9,9 +10,14 @@ import { frameAt, pointAlong } from "@/lib/board/state";
 import { fitText, wrap } from "@/lib/board/text";
 import { compileExpr, parsePlot } from "@/lib/board/expr";
 import { resolveIcon } from "@/lib/board/icons";
-import { BOARD_H, BOARD_W } from "@/lib/board/constants";
+import { BOARD_H, BOARD_W, INK } from "@/lib/board/constants";
 import { parseSketch } from "@/lib/board/sketch";
 import { motionTransform } from "@/lib/board/motion";
+import { penState } from "@/lib/board/state";
+import { BOARD_THEMES, resolveThemeColor } from "@/lib/board/themes";
+import { formatStudyNotesMarkdown } from "@/lib/client/exportBoard";
+import { inferBackdropMood } from "@/components/board/LivingDecor";
+import { detectSfxCues } from "@/lib/player/sfx";
 
 const allReady = (secondsPerSegment = 6) => {
   const m = new Map<string, AudioInfo>();
@@ -474,5 +480,527 @@ describe("swinging sketches", () => {
     expect(outlines.filter((q) => !q.fixed).length).toBeGreaterThanOrEqual(2);
     const noBeam = layoutScene([act({ id: "q", kind: "sketch", items: ["line 50 6 50 68", "circle 50 78 11"], at: { col: 4, row: 1, w: 3, h: 3 } })]);
     expect(noBeam.elements[0].parts.some((q) => q.type === "stroke" && q.fixed)).toBe(false);
+  });
+});
+
+describe("expanded dynamic animations, elements & themes", () => {
+  it("parses expanded sketch primitives (triangle, diamond, star, wave) and dash/weight modifiers", () => {
+    const shapes = parseSketch(
+      ["dash blue line 10 10 90 10", "thick fill orange star 50 50 25", "thin triangle 10 90 50 20 90 90", "diamond 50 50 20 30", "wave 10 50 90 50 3 10"],
+      { x: 0, y: 0, w: 200, h: 200 },
+    );
+    expect(shapes).toHaveLength(5);
+    expect(shapes[0]).toMatchObject({ dashed: true, color: "blue" });
+    expect(shapes[1]).toMatchObject({ weight: "thick", fill: "hatch", color: "orange", closed: true });
+    expect(shapes[2]).toMatchObject({ weight: "thin", closed: true });
+    expect(shapes[3]).toMatchObject({ closed: true });
+    expect(shapes[4]).toMatchObject({ closed: false });
+    expect(shapes[4].trail.length).toBeGreaterThan(20);
+  });
+
+  it("builds wave, gauge, equation, spotlight and plot tracer cleanly on the board", () => {
+    const { elements, warnings } = layoutScene([
+      act({ id: "w", kind: "wave", text: "Sound", expr: "freq=3 fast", color: "blue", at: { col: 0, row: 0, w: 5, h: 2 } }),
+      act({ id: "g", kind: "gauge", text: "Charge", expr: "0..100: 82", color: "green", at: { col: 6, row: 0, w: 4, h: 3 } }),
+      act({ id: "eq", kind: "equation", text: "E = mc²", items: ["Mass-energy equivalence"], color: "purple", at: { col: 0, row: 3, w: 6, h: 2 } }),
+      act({ id: "sp", kind: "spotlight", target: "eq", color: "purple" }),
+      act({ id: "pl", kind: "plot", expr: "sin(x); 0..6.28", text: "sin(x)", color: "orange", at: { col: 7, row: 3, w: 5, h: 3 } }),
+    ]);
+    expect(warnings).toEqual([]);
+    const wave = elements.find((e) => e.id === "w")!;
+    const gauge = elements.find((e) => e.id === "g")!;
+    const eq = elements.find((e) => e.id === "eq")!;
+    const sp = elements.find((e) => e.id === "sp")!;
+    const plot = elements.find((e) => e.id === "pl")!;
+    expect(wave.ambient).toBe(true);
+    expect(wave.parts.some((p) => p.type === "wave")).toBe(true);
+    expect(gauge.ambient).toBe(true);
+    const gp = gauge.parts.find((p) => p.type === "gauge");
+    expect(gp && gp.type === "gauge" && gp.fraction).toBeCloseTo(0.82, 2);
+    expect(eq.pop).toBe(true);
+    expect(eq.sparkle).toBeDefined();
+    expect(sp.transient).toBe(true);
+    expect(sp.targets).toEqual(["eq"]);
+    expect(plot.ambient).toBe(true);
+    expect(plot.parts.some((p) => p.type === "tracer")).toBe(true);
+    for (const e of elements) {
+      expect(e.bbox.x).toBeGreaterThanOrEqual(-1);
+      expect(e.bbox.x + e.bbox.w).toBeLessThanOrEqual(BOARD_W + 1);
+      expect(e.bbox.y + e.bbox.h).toBeLessThanOrEqual(BOARD_H + 1);
+    }
+  });
+
+  it("animates bounce, float and breathe motions and stops them with reduced motion", () => {
+    const box = { x: 200, y: 200, w: 120, h: 140 };
+    const art = { x: 210, y: 205, w: 100, h: 100 };
+    const b = motionTransform([{ type: "bounce", targets: ["a"], start: 0 }], box, 0.55, false, art)!;
+    expect(translateOf(b.move)[1]).toBeLessThan(0); // lifted in mid-air
+    expect(motionTransform([{ type: "bounce", targets: ["a"], start: 0 }], box, 0.55, true, art)).toBeUndefined();
+
+    const fl = motionTransform([{ type: "float", targets: ["a"], start: 0 }], box, 1.0, false, art)!;
+    expect(fl.move).toBeDefined();
+    expect(fl.turn).toBeDefined();
+    expect(motionTransform([{ type: "float", targets: ["a"], start: 0 }], box, 1.0, true, art)).toBeUndefined();
+
+    const br = motionTransform([{ type: "breathe", targets: ["a"], start: 0 }], box, 0.55, false, art)!;
+    expect(br.move).toContain("scale(");
+    expect(motionTransform([{ type: "breathe", targets: ["a"], start: 0 }], box, 0.55, true, art)).toBeUndefined();
+  });
+
+  it("applies subtle Ken Burns drift during zoomed holds while respecting bounds and reduced motion", () => {
+    const keys = planCamera([{ start: 1, dur: 1, kind: "box", bbox: { x: 600, y: 400, w: 140, h: 90 } }], 0, 10);
+    const holdTime = keys[1].t + 2.0;
+    const live = cameraAt(keys, holdTime, { still: false });
+    const still = cameraAt(keys, holdTime, { still: true });
+    expect(live.w).toBeLessThanOrEqual(still.w);
+    expect(BOARD_W / live.w).toBeLessThanOrEqual(MAX_ZOOM + 1e-6);
+    expect(live.x).toBeGreaterThanOrEqual(0);
+    expect(live.x + live.w).toBeLessThanOrEqual(BOARD_W + 0.01);
+  });
+
+  it("reports pen ink color and maps board themes consistently", () => {
+    const tl = compileTimeline(FIXTURE_SCENES.map((scene) => ({ scene })), allReady(6), { complete: true });
+    const f = frameAt(tl, tl.scenes[1].start + 1.1);
+    const ps = penState(f.active);
+    if (ps) {
+      expect(ps.color).toMatch(/^#/);
+      expect(ps.opacity).toBeGreaterThan(0);
+    }
+    expect(resolveThemeColor(INK.ink, BOARD_THEMES.paper)).toBe(INK.ink);
+    expect(resolveThemeColor(INK.ink, BOARD_THEMES.chalkboard)).not.toBe(INK.ink);
+    expect(resolveThemeColor(INK.blue, BOARD_THEMES.slate)).not.toBe(INK.blue);
+  });
+
+  it("builds continuous stream, beam, field simulations and directed particles with reactive cross_out recoil", () => {
+    const actions: Action[] = [
+      act({ id: "sun", kind: "icon", icon: "sun", text: "Sun", color: "orange", at: { col: 0, row: 2, w: 3, h: 3 }, cue: "Sun" }),
+      act({ id: "earth", kind: "icon", icon: "earth", text: "Earth", color: "blue", at: { col: 9, row: 2, w: 3, h: 3 }, cue: "Earth" }),
+      act({ id: "sp", kind: "field", expr: "spacetime", text: "Spacetime", color: "purple", at: { col: 3, row: 1, w: 6, h: 3 }, cue: "Spacetime" }),
+      act({ id: "st", kind: "stream", from: "sun", to: "earth", icon: "zap", color: "orange", cue: "stream" }),
+      act({ id: "bm", kind: "beam", from: "sun", to: "earth", text: "Gravity wave", expr: "wave fast", color: "purple", cue: "beam" }),
+      act({ id: "pt", kind: "particles", expr: "16 orbit", at: { col: 0, row: 0, w: 3, h: 2 }, cue: "orbit" }),
+      act({ id: "myth", kind: "box", text: "Instant!", color: "red", at: { col: 4, row: 0, w: 4, h: 1 }, cue: "Instant" }),
+      act({ id: "x", kind: "cross_out", target: "myth", cue: "wrong" }),
+    ];
+    const scene = { id: "s", kind: "chapter" as const, title: "Spacetime", segments: [{ id: "s-0", sig: "", narration: "Sun and Earth in Spacetime with stream, beam, orbit and Instant wrong.", actions }] };
+    const tl = compileTimeline([{ scene }], new Map([["s-0", { duration: 10, ok: true }]]), { complete: true });
+    expect(tl.scenes[0].warnings).toEqual([]);
+    const els = tl.scenes[0].elements;
+    const sun = els.find((e) => e.id === "sun")!;
+    const sp = els.find((e) => e.id === "sp")!;
+    const st = els.find((e) => e.id === "st")!;
+    const bm = els.find((e) => e.id === "bm")!;
+    const pt = els.find((e) => e.id === "pt")!;
+    const myth = els.find((e) => e.id === "myth")!;
+    expect(sun.iconName).toBe("sun");
+    expect(sun.ambient).toBe(true);
+    expect(sp.parts.some((p) => p.type === "field" && p.mode === "spacetime")).toBe(true);
+    expect(st.parts.some((p) => p.type === "stream")).toBe(true);
+    expect(bm.parts.some((p) => p.type === "beam" && p.wavy)).toBe(true);
+    expect(pt.parts.some((p) => p.type === "particles" && p.mode === "orbit")).toBe(true);
+    expect(myth.crossedOutAt).toBeDefined();
+    const afterX = frameAt(tl, myth.crossedOutAt! + 0.25).items.find((i) => i.el.id === "myth")!;
+    expect(afterX.recoil).toBeCloseTo(0.25, 2);
+  });
+
+  it("animates shake motion and splits far-apart camera beats instead of staying frozen wide", () => {
+    const box = { x: 200, y: 200, w: 120, h: 80 };
+    const sh = motionTransform([{ type: "shake", targets: ["a"], start: 0 }], box, 0.15, false)!;
+    expect(sh.move).toBeDefined();
+    expect(motionTransform([{ type: "shake", targets: ["a"], start: 0 }], box, 0.15, true)).toBeUndefined();
+
+    // Two objects on opposite ends of the board starting 0.7s apart should get distinct camera focuses!
+    const keys = planCamera(
+      [
+        { start: 1.0, dur: 1, kind: "icon", actionId: "left", bbox: { x: 60, y: 400, w: 220, h: 220 } },
+        { start: 1.7, dur: 1, kind: "icon", actionId: "right", bbox: { x: 1300, y: 400, w: 220, h: 220 } },
+      ],
+      0,
+      9,
+    );
+    const zoomedKeys = keys.filter((k) => k.to.w < BOARD_W - 10);
+    expect(zoomedKeys.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("builds network, race, and new field modes (blackhole, prism, interference, vector_field) cleanly", () => {
+    const { elements, warnings } = layoutScene([
+      act({ id: "bh", kind: "field", expr: "blackhole", text: "Event Horizon", at: { col: 0, row: 0, w: 4, h: 3 } }),
+      act({ id: "pr", kind: "field", expr: "prism", text: "Spectrum", at: { col: 4, row: 0, w: 4, h: 3 } }),
+      act({ id: "if", kind: "field", expr: "interference", text: "Double Slit", at: { col: 8, row: 0, w: 4, h: 3 } }),
+      act({ id: "vf", kind: "field", expr: "vector_field", text: "Flow Field", at: { col: 0, row: 3, w: 4, h: 3 } }),
+      act({ id: "nn", kind: "network", items: ["Input: 3", "Hidden: 4", "Output: 2"], text: "Neural Net", at: { col: 4, row: 3, w: 4, h: 3 } }),
+      act({ id: "rc", kind: "race", items: ["Light: 100", "Gravity: 100", "Sound: 12"], text: "Speed Race", at: { col: 8, row: 3, w: 4, h: 3 } }),
+    ]);
+    expect(warnings).toEqual([]);
+    const fieldMode = (id: string) => {
+      const p = elements.find((e) => e.id === id)?.parts.find((x) => x.type === "field");
+      return p && p.type === "field" ? p.mode : null;
+    };
+    expect(fieldMode("bh")).toBe("blackhole");
+    expect(fieldMode("pr")).toBe("prism");
+    expect(fieldMode("if")).toBe("interference");
+    expect(fieldMode("vf")).toBe("vector_field");
+
+    const nn = elements.find((e) => e.id === "nn")!;
+    expect(nn.ambient).toBe(true);
+    const nPart = nn.parts.find((p) => p.type === "network");
+    expect(nPart && nPart.type === "network" && nPart.layers.map((l) => l.count)).toEqual([3, 4, 2]);
+
+    const rc = elements.find((e) => e.id === "rc")!;
+    expect(rc.ambient).toBe(true);
+    const rPart = rc.parts.find((p) => p.type === "race");
+    expect(rPart && rPart.type === "race" && rPart.lanes).toHaveLength(3);
+  });
+
+  it("animates collide, spiral_in, launch, morph, fade_out and triggers impact camera micro-shake", () => {
+    const box = { x: 120, y: 380, w: 160, h: 160 };
+    const to = { x: 760, y: 380, w: 160, h: 160 };
+
+    // collide: pullback wind-up -> impact shockwave FX -> elastic rebound
+    const windup = motionTransform([{ type: "collide", targets: ["a"], toBox: to, start: 0 }], box, 0.12)!;
+    expect(translateOf(windup.move)[0]).toBeLessThan(0);
+    const impact = motionTransform([{ type: "collide", targets: ["a"], toBox: to, start: 0 }], box, 0.6)!;
+    expect(impact.effects?.some((fx) => fx.type === "collide")).toBe(true);
+
+    // spiral_in: approaches center continuously
+    const s0 = motionTransform([{ type: "spiral_in", targets: ["a"], center: [800, 460], start: 0 }], box, 0.2)!;
+    const s2 = motionTransform([{ type: "spiral_in", targets: ["a"], center: [800, 460], start: 0 }], box, 2.4)!;
+    const dist = (m: typeof s0) => {
+      const [dx, dy] = translateOf(m.move);
+      return Math.hypot(box.x + box.w / 2 + dx - 800, box.y + box.h / 2 + dy - 460);
+    };
+    expect(dist(s2)).toBeLessThan(dist(s0));
+
+    // launch: crouch down first, then blast upward with speed-line FX
+    const crouch = motionTransform([{ type: "launch", targets: ["a"], start: 0 }], box, 0.14)!;
+    expect(translateOf(crouch.move)[1]).toBeGreaterThan(0);
+    const blast = motionTransform([{ type: "launch", targets: ["a"], start: 0 }], box, 0.45)!;
+    expect(translateOf(blast.move)[1]).toBeLessThan(0);
+    expect(blast.effects?.some((fx) => fx.type === "launch")).toBe(true);
+
+    // morph: fades to 0 and spawns sparkle burst
+    const morphMid = motionTransform([{ type: "morph", targets: ["a"], toBox: to, start: 0 }], box, 0.6)!;
+    expect(morphMid.effects?.some((fx) => fx.type === "morph")).toBe(true);
+    const morphEnd = motionTransform([{ type: "morph", targets: ["a"], toBox: to, start: 0 }], box, 1.5)!;
+    expect(morphEnd.opacity).toBe(0);
+
+    // fade_out: smoothly vanishes and stays hidden with reduced motion
+    const foMid = motionTransform([{ type: "fade_out", targets: ["a"], start: 0 }], box, 0.3)!;
+    expect(foMid.opacity).toBeGreaterThan(0);
+    expect(foMid.opacity).toBeLessThan(1);
+    expect(motionTransform([{ type: "fade_out", targets: ["a"], start: 0 }], box, 0.3, true)?.opacity).toBe(0);
+
+    // Timeline collision wires camera impacts + struck element recoil, staying strictly within board bounds
+    const scene = {
+      id: "col",
+      kind: "chapter" as const,
+      title: "Impact",
+      segments: [
+        {
+          id: "col-0",
+          sig: "",
+          narration: "A comet strikes the planet and transforms into stardust.",
+          actions: [
+            act({ id: "comet", kind: "icon", icon: "rocket", text: "Comet", at: { col: 1, row: 2, w: 2, h: 2 }, cue: "A comet" }),
+            act({ id: "planet", kind: "icon", icon: "earth", text: "Planet", at: { col: 7, row: 2, w: 3, h: 3 }, cue: "the planet" }),
+            act({ id: "bang", kind: "collide", target: "comet", to: "planet", cue: "strikes" }),
+          ],
+        },
+      ],
+    };
+    const tl = compileTimeline([{ scene }], new Map([["col-0", { duration: 8, ok: true }]]), { complete: true });
+    expect(tl.scenes[0].impacts?.length).toBeGreaterThanOrEqual(1);
+    const hitAt = tl.scenes[0].impacts![0];
+    const planet = tl.scenes[0].elements.find((e) => e.id === "planet")!;
+    expect(planet.motions?.some((m) => m.type === "shake")).toBe(true);
+    const shaken = cameraAt(tl.scenes[0].camera, hitAt + 0.08, { still: false, impacts: tl.scenes[0].impacts });
+    const stillView = cameraAt(tl.scenes[0].camera, hitAt + 0.08, { still: true, impacts: tl.scenes[0].impacts });
+    expect(shaken.x).toBeGreaterThanOrEqual(0);
+    expect(shaken.x + shaken.w).toBeLessThanOrEqual(BOARD_W + 0.01);
+    expect(shaken.y).toBeGreaterThanOrEqual(0);
+    expect(shaken.y + shaken.h).toBeLessThanOrEqual(BOARD_H + 0.01);
+    expect(BOARD_W / shaken.w).toBeLessThanOrEqual(MAX_ZOOM + 1e-6);
+    expect(shaken.w).toBeLessThan(stillView.w);
+  });
+
+  it("builds machine, solar, spectrum, all 10 sim modes, plot tangent/area, and color-coded formula cleanly", () => {
+    const { elements, warnings } = layoutScene([
+      act({ id: "m1", kind: "machine", text: "Chloroplast", items: ["Light", "Water -> Sugar", "O2"], at: { col: 0, row: 0, w: 6, h: 3 } }),
+      act({ id: "s1", kind: "solar", text: "Solar", items: ["Sun", "Mercury", "Earth"], expr: "disappear", at: { col: 6, row: 0, w: 6, h: 3 } }),
+      act({ id: "sp1", kind: "spectrum", text: "EM", items: ["Radio", "Visible", "X-Ray"], expr: "Visible", at: { col: 0, row: 3, w: 6, h: 2 } }),
+      act({ id: "pt1", kind: "plot", text: "Slope", expr: "x^2; -2..2 tangent", at: { col: 6, row: 3, w: 3, h: 3 } }),
+      act({ id: "pt2", kind: "plot", text: "Area", expr: "sin(x); 0..3.14 area", at: { col: 9, row: 3, w: 3, h: 3 } }),
+      act({ id: "eq1", kind: "equation", text: "E = m × c²", at: { col: 0, row: 5, w: 6, h: 1 } }),
+    ]);
+    expect(warnings).toEqual([]);
+    const mPart = elements.find((e) => e.id === "m1")?.parts.find((p) => p.type === "machine");
+    expect(mPart && mPart.type === "machine" && mPart.inputs).toEqual(["Light", "Water"]);
+    expect(mPart && mPart.type === "machine" && mPart.outputs).toEqual(["Sugar", "O2"]);
+    const sPart = elements.find((e) => e.id === "s1")?.parts.find((p) => p.type === "solar");
+    expect(sPart && sPart.type === "solar" && sPart.mode).toBe("disappear");
+    const spPart = elements.find((e) => e.id === "sp1")?.parts.find((p) => p.type === "spectrum");
+    expect(spPart && spPart.type === "spectrum" && spPart.highlight).toBeCloseTo(0.5, 1);
+    const t1 = elements.find((e) => e.id === "pt1")?.parts.find((p) => p.type === "tracer");
+    const t2 = elements.find((e) => e.id === "pt2")?.parts.find((p) => p.type === "tracer");
+    expect(t1 && t1.type === "tracer" && t1.mode).toBe("tangent");
+    expect(t2 && t2.type === "tracer" && t2.mode).toBe("area");
+    expect(elements.find((e) => e.id === "eq1")?.parts.some((p) => p.type === "formula")).toBe(true);
+
+    const simModes = ["chain_reaction", "immune", "circuit", "fluid", "grid_warp", "pendulum_wave", "doppler", "diffusion", "gravity_well", "ecosystem"] as const;
+    for (const mode of simModes) {
+      const res = layoutScene([act({ id: "sm", kind: "sim", expr: mode, text: mode, at: { col: 0, row: 0, w: 6, h: 4 } })]);
+      expect(res.warnings).toEqual([]);
+      const p = res.elements[0].parts.find((x) => x.type === "sim");
+      expect(p && p.type === "sim" && p.mode).toBe(mode);
+    }
+  });
+
+  it("animates attract, repel, zoom_pop, wave_ride and dynamic camera tracking within bounds", () => {
+    const box = { x: 200, y: 360, w: 120, h: 120 };
+    const to = { x: 700, y: 360, w: 120, h: 120 };
+
+    const att = motionTransform([{ type: "attract", targets: ["a"], toBox: to, start: 0 }], box, 0.5)!;
+    expect(translateOf(att.move)[0]).toBeGreaterThan(0);
+    expect(att.effects?.some((fx) => fx.type === "attract")).toBe(true);
+
+    const rep = motionTransform([{ type: "repel", targets: ["a"], toBox: to, start: 0 }], box, 0.4)!;
+    expect(translateOf(rep.move)[0]).toBeLessThan(0);
+    expect(rep.effects?.some((fx) => fx.type === "repel")).toBe(true);
+
+    const zp = motionTransform([{ type: "zoom_pop", targets: ["a"], start: 0 }], box, 0.7)!;
+    expect(zp.move).toContain("scale(");
+    expect(motionTransform([{ type: "zoom_pop", targets: ["a"], start: 0 }], box, 0.7, true)).toBeUndefined();
+
+    const wr = motionTransform([{ type: "wave_ride", targets: ["a"], start: 0 }], box, 0.8)!;
+    expect(wr.move).toBeDefined();
+    expect(wr.turn).toBeDefined();
+    expect(motionTransform([{ type: "wave_ride", targets: ["a"], start: 0 }], box, 0.8, true)).toBeUndefined();
+
+    // Camera tracking biases zoomed view smoothly while staying strictly in board bounds.
+    const keys = planCamera([{ start: 1, dur: 1, kind: "box", bbox: { x: 500, y: 350, w: 160, h: 120 } }], 0, 10);
+    const tHold = keys[1].t + 1.5;
+    const base = cameraAt(keys, tHold, { still: false });
+    const tracked = cameraAt(keys, tHold, { still: false, track: [1300, 400] });
+    expect(tracked.x).toBeGreaterThan(base.x);
+    expect(tracked.x + tracked.w).toBeLessThanOrEqual(BOARD_W + 0.01);
+    expect(cameraAt(keys, tHold, { still: true, track: [1300, 400] })).toEqual(cameraAt(keys, tHold, { still: true }));
+  });
+
+  it("builds diagram, all 5 algo modes, all 8 new sim modes, and animates explode_apart, flip_card, pulse_glow", () => {
+    const { elements, warnings } = layoutScene([
+      act({ id: "dg1", kind: "diagram", expr: "concentric", items: ["Core", "Mantle", "Crust"], text: "Earth", at: { col: 0, row: 0, w: 6, h: 3 } }),
+      act({ id: "dg2", kind: "diagram", expr: "stack", items: ["App", "OS", "HW"], text: "Stack", at: { col: 6, row: 0, w: 6, h: 3 } }),
+      act({ id: "al1", kind: "algo", expr: "attention", items: ["The", "cat", "sat", "mat"], text: "Attention", at: { col: 0, row: 3, w: 6, h: 3 } }),
+      act({ id: "al2", kind: "algo", expr: "sort", items: ["5", "2", "8", "1"], text: "Sort", at: { col: 6, row: 3, w: 6, h: 3 } }),
+    ]);
+    expect(warnings).toEqual([]);
+    const d1 = elements.find((e) => e.id === "dg1")?.parts.find((p) => p.type === "diagram");
+    const d2 = elements.find((e) => e.id === "dg2")?.parts.find((p) => p.type === "diagram");
+    const a1 = elements.find((e) => e.id === "al1")?.parts.find((p) => p.type === "algo");
+    const a2 = elements.find((e) => e.id === "al2")?.parts.find((p) => p.type === "algo");
+    expect(d1 && d1.type === "diagram" && d1.mode).toBe("concentric");
+    expect(d2 && d2.type === "diagram" && d2.mode).toBe("stack");
+    expect(a1 && a1.type === "algo" && a1.mode).toBe("attention");
+    expect(a2 && a2.type === "algo" && a2.mode).toBe("sort");
+
+    for (const algoMode of ["search", "queue", "tree"] as const) {
+      const r = layoutScene([act({ id: "al", kind: "algo", expr: algoMode, items: ["A", "B", "C", "D"], at: { col: 0, row: 0, w: 6, h: 3 } })]);
+      expect(r.warnings).toEqual([]);
+      const p = r.elements[0].parts.find((x) => x.type === "algo");
+      expect(p && p.type === "algo" && p.mode).toBe(algoMode);
+    }
+
+    const newSims = [
+      "dna_replication",
+      "blackhole_lensing",
+      "photosynthesis",
+      "supply_demand",
+      "sound_longitudinal",
+      "double_slit",
+      "tectonics",
+      "neural_backprop",
+      "mitosis",
+      "atom_orbitals",
+      "rocket_staging",
+      "encryption",
+    ] as const;
+    for (const mode of newSims) {
+      const res = layoutScene([act({ id: "sm", kind: "sim", expr: mode, text: mode, at: { col: 0, row: 0, w: 6, h: 4 } })]);
+      expect(res.warnings).toEqual([]);
+      const p = res.elements[0].parts.find((x) => x.type === "sim");
+      expect(p && p.type === "sim" && p.mode).toBe(mode);
+      const caps = detectExploreCapabilities(res.elements);
+      expect(caps.available).toBe(true);
+    }
+
+    // New motions: explode_apart, flip_card, pulse_glow
+    const box = { x: 400, y: 300, w: 140, h: 120 };
+    const pinch = motionTransform([{ type: "explode_apart", targets: ["a"], start: 0 }], box, 0.1)!;
+    expect(pinch.move).toContain("scale(");
+    const burst = motionTransform([{ type: "explode_apart", targets: ["a"], start: 0 }], box, 0.4)!;
+    expect(burst.effects?.some((fx) => fx.type === "explode")).toBe(true);
+    expect(burst.opacity).toBeLessThan(1);
+
+    const flip = motionTransform([{ type: "flip_card", targets: ["a"], start: 0 }], box, 0.44)!;
+    expect(flip.move).toContain("scale(");
+    expect(flip.effects?.some((fx) => fx.type === "glow")).toBe(true);
+    expect(motionTransform([{ type: "flip_card", targets: ["a"], start: 0 }], box, 0.44, true)).toBeUndefined();
+
+    const glow = motionTransform([{ type: "pulse_glow", targets: ["a"], start: 0 }], box, 0.7)!;
+    expect(glow.effects?.some((fx) => fx.type === "glow")).toBe(true);
+    expect(motionTransform([{ type: "pulse_glow", targets: ["a"], start: 0 }], box, 0.7, true)).toBeUndefined();
+
+    // Explore time helper respects speedMul & liveOffset while staying deterministic in still mode
+    expect(effectiveSimTime(2, false, { speedMul: 2, freqMul: 1, scrub: null, vanishNow: false, liveOffset: 1 })).toBeCloseTo(6);
+    expect(effectiveSimTime(2, true, { speedMul: 2, freqMul: 1, scrub: null, vanishNow: false, liveOffset: 1 })).toBe(0.5);
+  });
+
+  it("avoids half-cropping nearby hero elements and 1-row labeled boxes in planCamera", () => {
+    const hero = { start: 0.5, dur: 1, kind: "sim", bbox: { x: 180, y: 200, w: 500, h: 360 } };
+    const focus = { start: 2.0, dur: 1, kind: "box", bbox: { x: 740, y: 280, w: 220, h: 140 } };
+    const keys = planCamera([hero, focus], 0, 10);
+    const zoomed = keys.find((k) => k.t >= 1.5 && k.to.w < FULL_VIEW.w)?.to;
+    if (zoomed) {
+      // Either hero is mostly excluded or included cleanly — never sliced awkwardly through its middle!
+      const ix = Math.max(0, Math.min(zoomed.x + zoomed.w, hero.bbox.x + hero.bbox.w) - Math.max(zoomed.x, hero.bbox.x));
+      const iy = Math.max(0, Math.min(zoomed.y + zoomed.h, hero.bbox.y + hero.bbox.h) - Math.max(zoomed.y, hero.bbox.y));
+      const frac = (ix * iy) / (hero.bbox.w * hero.bbox.h);
+      expect(frac <= 0.14 || frac >= 0.9).toBe(true);
+    }
+    // Also verify a 1-row misconception box (h=92) next to a large sim is never sliced mid-word!
+    const sim = { start: 0.4, dur: 1.2, kind: "sim", bbox: { x: 80, y: 210, w: 720, h: 420 } };
+    const mythBox = { start: 0.9, dur: 0.8, kind: "box", bbox: { x: 960, y: 210, w: 360, h: 92 } };
+    const keys2 = planCamera([sim, mythBox], 0, 12);
+    for (const k of keys2) {
+      const v = k.to;
+      const ix = Math.max(0, Math.min(v.x + v.w, mythBox.bbox.x + mythBox.bbox.w) - Math.max(v.x, mythBox.bbox.x));
+      const iy = Math.max(0, Math.min(v.y + v.h, mythBox.bbox.y + mythBox.bbox.h) - Math.max(v.y, mythBox.bbox.y));
+      const frac = (ix * iy) / (mythBox.bbox.w * mythBox.bbox.h);
+      expect(frac <= 0.14 || frac >= 0.9).toBe(true);
+    }
+  });
+
+  it("exposes rich Explore capabilities for streams, beams, solar, waves, spectrum, and new sims", () => {
+    const waveEl = layoutScene([act({ id: "w", kind: "wave", text: "Sound", expr: "freq=3", at: { col: 0, row: 0, w: 6, h: 3 } })]).elements;
+    expect(detectExploreCapabilities(waveEl)).toMatchObject({ available: true, hasFrequency: true });
+
+    const solarEl = layoutScene([act({ id: "s", kind: "solar", items: ["Sun", "Earth"], at: { col: 0, row: 0, w: 6, h: 4 } })]).elements;
+    expect(detectExploreCapabilities(solarEl)).toMatchObject({ available: true, hasSolarVanish: true });
+
+    const mitEl = layoutScene([act({ id: "m", kind: "sim", expr: "mitosis", at: { col: 0, row: 0, w: 6, h: 4 } })]).elements;
+    expect(detectExploreCapabilities(mitEl)).toMatchObject({ available: true, scrubLabel: "Cell Cycle" });
+
+    const rktEl = layoutScene([act({ id: "r", kind: "sim", expr: "rocket_staging", at: { col: 0, row: 0, w: 6, h: 4 } })]).elements;
+    expect(detectExploreCapabilities(rktEl)).toMatchObject({ available: true, scrubLabel: "Altitude" });
+
+    const iconEl = layoutScene([act({ id: "i", kind: "icon", icon: "message-circle", text: "Prompt", at: { col: 0, row: 0, w: 3, h: 3 } })]).elements;
+    expect(detectExploreCapabilities(iconEl).available).toBe(true);
+  });
+
+  it("verifies all 25 sim modes resolve cleanly via natural keywords", () => {
+    const cases: [string, string][] = [
+      ["mitosis", "cell division mitosis"],
+      ["atom_orbitals", "bohr atom orbital jump"],
+      ["rocket_staging", "rocket booster staging"],
+      ["encryption", "public key encryption https"],
+      ["double_slit", "double_slit interference"],
+      ["dna_replication", "dna helicase"],
+      ["supply_demand", "supply and demand curve"],
+      ["tectonics", "subduction earthquake volcano"],
+      ["neural_backprop", "backprop gradient training"],
+      ["blackhole_lensing", "gravitational lensing einstein"],
+      ["photosynthesis", "chloroplast photosynthesis"],
+      ["sound_longitudinal", "longitudinal compression sound"],
+      ["heart_pump", "human heart cardiac ecg"],
+      ["greenhouse", "greenhouse global warming co2"],
+      ["blockchain", "blockchain ledger bitcoin hash"],
+    ];
+    for (const [expected, expr] of cases) {
+      const { elements, warnings } = layoutScene([act({ id: "k", kind: "sim", expr, at: { col: 0, row: 0, w: 6, h: 4 } })]);
+      expect(warnings).toEqual([]);
+      const part = elements[0].parts.find((p) => p.type === "sim");
+      expect(part && part.type === "sim" && part.mode).toBe(expected);
+    }
+  });
+
+  it("exposes specialized Explore controls for heart_pump, greenhouse, and blockchain", () => {
+    const heart = layoutScene([act({ id: "h", kind: "sim", expr: "heart_pump", at: { col: 0, row: 0, w: 6, h: 4 } })]).elements;
+    expect(detectExploreCapabilities(heart)).toMatchObject({ available: true, label: "Heart & ECG", hasFrequency: true });
+
+    const gh = layoutScene([act({ id: "g", kind: "sim", expr: "greenhouse", at: { col: 0, row: 0, w: 6, h: 4 } })]).elements;
+    expect(detectExploreCapabilities(gh)).toMatchObject({ available: true, label: "Greenhouse Effect", scrubLabel: "CO₂ Level" });
+
+    const blk = layoutScene([act({ id: "b", kind: "sim", expr: "blockchain", at: { col: 0, row: 0, w: 10, h: 4 } })]).elements;
+    expect(detectExploreCapabilities(blk)).toMatchObject({ available: true, label: "Blockchain Ledger", scrubLabel: "Tamper #102" });
+  });
+
+  it("adds subtle dashed coordinate gridlines inside plotted graphs", () => {
+    const { elements, warnings } = layoutScene([act({ id: "p", kind: "plot", expr: "x^2; -2..2", text: "y = x²", at: { col: 1, row: 0, w: 6, h: 4 } })]);
+    expect(warnings).toEqual([]);
+    const dashedGrid = elements[0].parts.filter((p) => p.type === "stroke" && p.dashed === true);
+    expect(dashedGrid.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("infers all 8 atmospheric backdrop moods from scene titles & icons", () => {
+    const tl = compileTimeline(FIXTURE_SCENES.map((scene) => ({ scene })), allReady(6), { complete: true });
+    const mockScene = (title: string) => ({ ...tl.scenes[0], title, elements: [] });
+    expect(inferBackdropMood(mockScene("Black Hole Orbit"))).toBe("cosmic");
+    expect(inferBackdropMood(mockScene("Chemical Bond Reaction"))).toBe("chemistry");
+    expect(inferBackdropMood(mockScene("Quantum Wave Frequency"))).toBe("physics");
+    expect(inferBackdropMood(mockScene("Cardiac Heart & ECG"))).toBe("bio");
+    expect(inferBackdropMood(mockScene("Blockchain Hash Ledger"))).toBe("tech");
+    expect(inferBackdropMood(mockScene("Greenhouse Climate Warming"))).toBe("earth");
+    expect(inferBackdropMood(mockScene("Market Inflation & Supply"))).toBe("finance");
+    expect(inferBackdropMood(mockScene("Art of Storytelling"))).toBe("studio");
+  });
+
+  it("formats Markdown study notes with chapters, visual concepts, and quiz answers", () => {
+    const tl = compileTimeline(FIXTURE_SCENES.slice(0, 2).map((scene) => ({ scene })), allReady(5), { complete: true });
+    const md = formatStudyNotesMarkdown(
+      {
+        title: "Photosynthesis",
+        topic: "how plants eat sunlight",
+        summary: "Plants turn sunlight into sugar.",
+        level: "beginner",
+        quiz: [{ question: "What powers photosynthesis?", options: ["Moonlight", "Sunlight"], answer: 1, explanation: "Photons excite chlorophyll.", chapter: 1 }],
+      },
+      tl,
+    );
+    expect(md).toContain("# Photosynthesis");
+    expect(md).toContain("> Plants turn sunlight into sugar.");
+    expect(md).toContain("## Review Quiz");
+    expect(md).toContain("- **[✓]** Sunlight");
+  });
+
+  it("triggers motion SFX cues on playback advances and stays silent on large seeks", () => {
+    const tl = compileTimeline(FIXTURE_SCENES.slice(0, 2).map((scene) => ({ scene })), allReady(6), { complete: true });
+    const sc1 = tl.scenes[1];
+    // Advancing across a scene start triggers a swell/whoosh cue.
+    const acrossScene = detectSfxCues(tl, sc1.start - 0.05, sc1.start + 0.05);
+    expect(acrossScene.length).toBeGreaterThanOrEqual(1);
+    // Jumping > 0.4s (scrubbing/seeking) produces zero noisy SFX!
+    expect(detectSfxCues(tl, sc1.start - 1.0, sc1.start + 1.0)).toEqual([]);
+  });
+
+  it("pushes tiny edge-grazing slivers cleanly off-frame without zooming out", () => {
+    // Heart sim on the left + a red misconception box barely grazing the right camera edge (~5% sliver)
+    const sim = { start: 0.4, dur: 1.2, kind: "sim", bbox: { x: 60, y: 200, w: 780, h: 460 } };
+    const sliverBox = { start: 0.5, dur: 0.8, kind: "box", bbox: { x: 1125, y: 220, w: 360, h: 96 } };
+    const keys = planCamera([sim, sliverBox], 0, 12);
+    const zoomed = keys.find((k) => k.to.w < FULL_VIEW.w)?.to;
+    expect(zoomed).toBeDefined();
+    if (zoomed) {
+      expect(zoomed.x + zoomed.w).toBeLessThanOrEqual(sliverBox.bbox.x);
+      expect(BOARD_W / zoomed.w).toBeLessThanOrEqual(MAX_ZOOM + 1e-6);
+    }
+  });
+
+  it("includes Chapter 15 (Heart, Climate & Blockchain) in FIXTURE_SCENES with zero warnings", () => {
+    const c15 = FIXTURE_SCENES.find((s) => s.id === "c15");
+    expect(c15).toBeDefined();
+    const { elements, warnings } = layoutScene(c15!.segments.flatMap((s) => s.actions), { title: c15!.title });
+    expect(warnings).toEqual([]);
+    const modes = elements.flatMap((e) => e.parts.filter((p) => p.type === "sim").map((p) => (p.type === "sim" ? p.mode : "")));
+    expect(modes).toEqual(["heart_pump", "greenhouse", "blockchain"]);
   });
 });

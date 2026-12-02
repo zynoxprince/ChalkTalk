@@ -4,7 +4,7 @@ import type { Narrator } from "./narrator";
 /**
  * Lesson playback state machine. The board never runs on timers: it reads
  * `time()` every frame, and time comes from the audio hardware clock, so
- * pause, seek, restart and background tabs can't drift out of sync.
+ * pause, seek, speed changes, restart and background tabs can't drift out of sync.
  *
  *   idle ─play→ playing ⇄ paused
  *                 │  ↑
@@ -16,11 +16,15 @@ import type { Narrator } from "./narrator";
 
 export type PlayerState = "idle" | "playing" | "paused" | "buffering" | "ended";
 
+export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
+
 export interface PlayerSnapshot {
   state: PlayerState;
   time: number;
   duration: number;
   readyUntil: number;
+  rate: number;
+  muted: boolean;
 }
 
 /** The slice of the Web Audio API the player needs (also implemented by tests). */
@@ -30,6 +34,7 @@ export interface AudioOut {
   readonly outputLatency?: number;
   readonly baseLatency?: number;
   createBufferSource(): AudioBufferSourceNode;
+  createGain?(): GainNode;
   readonly destination: AudioNode;
 }
 
@@ -54,11 +59,14 @@ export class LessonPlayer {
   private anchorT = 0;
   private anchorClock = 0;
   private listeners = new Set<() => void>();
-  private snapshot: PlayerSnapshot = { state: "idle", time: 0, duration: 0, readyUntil: 0 };
+  private snapshot: PlayerSnapshot = { state: "idle", time: 0, duration: 0, readyUntil: 0, rate: 1, muted: false };
   private ctx: AudioOut | null;
+  private gain: GainNode | null = null;
   private wall: () => number;
   private usingAudioClock = false;
   private volume = 1;
+  private _muted = false;
+  private _rate = 1;
   private narrator: Narrator | null;
   /** Segment the fallback narrator was asked to speak (null = none since the last jump). */
   private spoken: string | null = null;
@@ -82,6 +90,24 @@ export class LessonPlayer {
     return Math.min(0.35, Math.max(0, l));
   }
 
+  private outputNode(): AudioNode | null {
+    if (!this.ctx) return null;
+    if (!this.gain && typeof this.ctx.createGain === "function") {
+      try {
+        this.gain = this.ctx.createGain();
+        this.gain.gain.value = this._muted ? 0 : this.volume;
+        this.gain.connect(this.ctx.destination);
+      } catch {
+        this.gain = null;
+      }
+    }
+    return this.gain ?? this.ctx.destination;
+  }
+
+  private applyGain() {
+    if (this.gain) this.gain.gain.value = this._muted ? 0 : this.volume;
+  }
+
   get state(): PlayerState {
     return this._state;
   }
@@ -90,16 +116,24 @@ export class LessonPlayer {
     return this.tl?.duration ?? 0;
   }
 
+  get playbackRate(): number {
+    return this._rate;
+  }
+
+  get muted(): boolean {
+    return this._muted;
+  }
+
   /** Lesson time the listener is hearing now (audio output lags the clock by its latency). */
   time(): number {
     if (this._state !== "playing") return this.anchorT;
-    const t = this.emitTime() - this.latency();
+    const t = this.emitTime() - this.latency() * this._rate;
     return Math.max(this.anchorT, Math.min(t, this.duration));
   }
 
   /** Lesson time being sent to the audio output right now (used for scheduling). */
   private emitTime(): number {
-    return this.anchorT + (this.clock() - this.anchorClock);
+    return this.anchorT + (this.clock() - this.anchorClock) * this._rate;
   }
 
   /* ---------------------------- inputs ------------------------------- */
@@ -134,7 +168,43 @@ export class LessonPlayer {
   }
 
   setVolume(v: number) {
-    this.volume = v;
+    this.volume = Math.min(1, Math.max(0, v));
+    if (this.volume > 0 && this._muted) this._muted = false;
+    this.applyGain();
+    this.update();
+  }
+
+  setMuted(muted: boolean) {
+    if (this._muted === muted) return;
+    this._muted = muted;
+    this.applyGain();
+    if (muted && this.spoken) {
+      this.narrator?.cancel();
+      this.spoken = null;
+      this.holdSince = 0;
+    }
+    this.update();
+  }
+
+  toggleMute() {
+    this.setMuted(!this._muted);
+  }
+
+  /** Sets playback speed (e.g. 0.75, 1, 1.25, 1.5, 2) without losing audio/visual sync. */
+  setPlaybackRate(rate: number) {
+    const next = Math.min(2.5, Math.max(0.5, rate));
+    if (Math.abs(next - this._rate) < 1e-4) return;
+    const wasPlaying = this._state === "playing";
+    if (wasPlaying) {
+      this.anchorT = this.time();
+      this.stopAll();
+    }
+    this._rate = next;
+    if (wasPlaying) {
+      this.startClock();
+    } else {
+      this.update();
+    }
   }
 
   /* ---------------------------- controls ----------------------------- */
@@ -186,7 +256,7 @@ export class LessonPlayer {
     if (this._state !== "playing") this.play();
   }
 
-  /** Call every animation frame while mounted: detects buffering and the end. */
+  /** Call every animation frame while playing: detects buffering and the end. */
   tick() {
     if (!this.tl) return;
     if (this._state === "playing") this.narrate();
@@ -207,6 +277,12 @@ export class LessonPlayer {
 
   dispose() {
     this.stopAll();
+    try {
+      this.gain?.disconnect();
+    } catch {
+      /* ignore */
+    }
+    this.gain = null;
     this.listeners.clear();
   }
 
@@ -216,7 +292,7 @@ export class LessonPlayer {
    * line finishes, so drawings never run ahead of the voice.
    */
   private narrate() {
-    if (!this.narrator || !this.tl) return;
+    if (!this.narrator || !this.tl || this._muted || this.volume === 0) return;
     const t = this.time();
     const segs = this.tl.segments;
     const spoken = this.spoken ? segs.find((s) => s.id === this.spoken) : null;
@@ -238,7 +314,7 @@ export class LessonPlayer {
         if (w.start <= t - 0.15) from = i;
       });
       if (t - seg.start < 0.4) from = 0;
-      this.narrator.speak(seg.id, seg.words.slice(from).map((w) => w.text).join(" "));
+      this.narrator.speak(seg.id, seg.words.slice(from).map((w) => w.text).join(" "), this._rate);
       this.spoken = seg.id;
     }
   }
@@ -258,9 +334,18 @@ export class LessonPlayer {
       time: this.time(),
       duration: this.duration,
       readyUntil: this.tl?.readyUntil ?? 0,
+      rate: this._rate,
+      muted: this._muted,
     };
     const s = this.snapshot;
-    if (s.state !== next.state || s.time !== next.time || s.duration !== next.duration || s.readyUntil !== next.readyUntil) {
+    if (
+      s.state !== next.state ||
+      s.time !== next.time ||
+      s.duration !== next.duration ||
+      s.readyUntil !== next.readyUntil ||
+      s.rate !== next.rate ||
+      s.muted !== next.muted
+    ) {
       this.snapshot = next;
       this.listeners.forEach((l) => l());
     }
@@ -284,17 +369,21 @@ export class LessonPlayer {
   }
 
   private scheduleSegment(id: string, now: number) {
-    if (!this.ctx || !this.usingAudioClock || !this.tl || this.volume === 0) return;
+    if (!this.ctx || !this.usingAudioClock || !this.tl) return;
+    if (!this.gain && (this._muted || this.volume === 0) && typeof this.ctx.createGain !== "function") return;
     const seg = this.tl.segments.find((s) => s.id === id);
     const buffer = this.buffers.get(id);
     if (!seg || !buffer || seg.status !== "ready") return;
     const offset = Math.max(0, now - seg.start);
     if (offset >= buffer.duration) return;
-    const when = this.ctx.currentTime + Math.max(0, seg.start - now);
+    const when = this.ctx.currentTime + Math.max(0, (seg.start - now) / this._rate);
     try {
       const node = this.ctx.createBufferSource();
       node.buffer = buffer;
-      node.connect(this.ctx.destination);
+      if (node.playbackRate) node.playbackRate.value = this._rate;
+      const dest = this.outputNode();
+      if (!dest) return;
+      node.connect(dest);
       node.start(when, offset);
       this.scheduled.set(id, { node, start: seg.start });
     } catch {

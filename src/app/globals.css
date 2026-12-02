@@ -24,12 +24,20 @@
 
 html {
   background: var(--paper);
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  overscroll-behavior-y: none;
+}
+
+button,
+[role="button"],
+a {
+  touch-action: manipulation;
 }
 
 .board-text {
@@ -52,13 +60,37 @@ body {
 .board-el:hover .board-el-hit,
 .board-el:focus-visible .board-el-hit,
 .board-el.is-focused .board-el-hit {
-  fill: rgb(79 70 229 / 0.06);
-  stroke: rgb(79 70 229 / 0.55);
+  fill: rgb(99 102 241 / 0.11);
+  stroke: rgb(99 102 241 / 0.72);
+  animation: ct-march 1.1s linear infinite;
 }
 
 /* Hand-drawn underline used in headings. */
 .marker-underline {
   background-image: linear-gradient(transparent 62%, rgb(250 204 21 / 0.55) 62%, rgb(250 204 21 / 0.55) 92%, transparent 92%);
+}
+
+/* Safe-area utility for notched phones & iOS home indicator */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* On desktop (lg+), fit the 16:9 whiteboard cleanly inside remaining viewport height so controls never scroll below the fold. */
+@media (min-width: 1024px) {
+  .board-fit-area {
+    container-type: size;
+  }
+  .board-fit-box {
+    width: min(100cqw, calc(100cqh * 16 / 9));
+  }
+}
+
+/* Subtle hide-scrollbar utility for horizontal mobile chip rails */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes ct-float {
@@ -73,6 +105,16 @@ body {
   to { stroke-dashoffset: 0; }
 }
 
+@keyframes ct-pop-feedback {
+  0% { opacity: 0; transform: scale(0.75); }
+  22% { opacity: 1; transform: scale(1.06); }
+  72% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+.animate-tap-feedback {
+  animation: ct-pop-feedback 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Shown only if a wait lasts: a short breath between lines never flashes a banner. */
 @keyframes ct-appear {
   from { opacity: 0; }
@@ -83,6 +125,15 @@ body {
   animation: ct-appear 0.25s ease-out 0.9s forwards;
 }
 
+@keyframes ct-march {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-float { animation: none; }
+  .animate-float,
+  .animate-tap-feedback,
+  .board-el:hover .board-el-hit,
+  .board-el:focus-visible .board-el-hit,
+  .board-el.is-focused .board-el-hit { animation: none; }
 }

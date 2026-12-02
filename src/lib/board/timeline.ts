@@ -2,7 +2,7 @@ import type { Scene, SceneKind } from "@/lib/lesson/schema";
 import { FULL_VIEW, planCamera, unite, type CameraKey } from "./camera";
 import { CUE_LEAD, SCENE_GAP, SEGMENT_GAP, WORDS_PER_SECOND } from "./constants";
 import { layoutScene, type BoardElement, type Rect, type SceneLayout } from "./layout";
-import type { TimedMotion } from "./motion";
+import { COLLIDE_IMPACT_TIME, EXPLODE_BURST_TIME, MORPH_BURST_TIME, type TimedMotion } from "./motion";
 
 /**
  * Compiles scenes + measured audio durations into an absolute timeline.
@@ -16,7 +16,13 @@ export interface TimedElement extends BoardElement {
   sceneId: string;
   /** Times when an annotation points at this element (it gives a little bump). */
   emphasis?: number[];
-  /** Demonstrations applied to this element (orbit, spin, swing, move, vibrate, grow). */
+  /** When a cross_out hits this element (triggers recoil shake, tilt, and dim). */
+  crossedOutAt?: number;
+  /** When a check hits this element (triggers celebratory pop & green flash). */
+  checkedAt?: number;
+  /** When a morph finishes transforming into this element (triggers glowing pop). */
+  morphArrivalAt?: number;
+  /** Demonstrations applied to this element (orbit, spin, swing, move, collide, spiral_in, launch, morph, fade_out, ...). */
   motions?: TimedMotion[];
 }
 
@@ -52,6 +58,8 @@ export interface TimedScene {
   warnings: string[];
   /** Planned camera moves for this board. */
   camera: CameraKey[];
+  /** Impact timestamps (collide / shake) that trigger crisp micro camera-shake. */
+  impacts?: number[];
 }
 
 export interface Timeline {
@@ -288,21 +296,52 @@ export function compileTimeline(
     timed.sort((p, q) => p.start - q.start);
 
     // Motions: the targets start moving once the motion's own drawing (an orbit's path) is done.
+    const impacts: number[] = [];
     for (const e of timed) {
       if (!e.motion) continue;
+      const mStart = e.start + e.dur;
       for (const id of e.motion.targets) {
         const target = byId.get(id);
         if (!target) continue;
-        target.motions = [...(target.motions ?? []), { ...e.motion, start: e.start + e.dur }];
+        target.motions = [...(target.motions ?? []), { ...e.motion, start: mStart }];
         target.ambient = true;
+      }
+      if (e.motion.type === "collide") {
+        const hitAt = mStart + COLLIDE_IMPACT_TIME;
+        impacts.push(hitAt);
+        if (e.motion.toId) {
+          const struck = byId.get(e.motion.toId);
+          if (struck) {
+            struck.motions = [...(struck.motions ?? []), { type: "shake", targets: [struck.id], start: hitAt }];
+            struck.ambient = true;
+          }
+        }
+      } else if (e.motion.type === "shake") {
+        impacts.push(mStart);
+      } else if (e.motion.type === "explode_apart") {
+        impacts.push(mStart + EXPLODE_BURST_TIME);
+      } else if (e.motion.type === "morph" && e.motion.toId) {
+        const dest = byId.get(e.motion.toId);
+        if (dest) {
+          const arrival = mStart + MORPH_BURST_TIME;
+          dest.morphArrivalAt = dest.morphArrivalAt !== undefined ? Math.min(dest.morphArrivalAt, arrival) : arrival;
+          dest.emphasis = [...(dest.emphasis ?? []), arrival];
+          dest.ambient = true;
+        }
       }
     }
 
-    // Annotations that point at something make it bump as they start.
+    // Annotations that point at something make it react physically (bump, recoil shake, or triumphant flash).
     for (const e of timed) {
       for (const id of e.targets ?? []) {
         const target = byId.get(id);
-        if (target) target.emphasis = [...(target.emphasis ?? []), e.start];
+        if (!target) continue;
+        if (e.kind === "cross_out") {
+          target.crossedOutAt = target.crossedOutAt !== undefined ? Math.min(target.crossedOutAt, e.start) : e.start;
+        } else {
+          target.emphasis = [...(target.emphasis ?? []), e.start];
+          if (e.kind === "check") target.checkedAt = target.checkedAt !== undefined ? Math.min(target.checkedAt, e.start) : e.start;
+        }
       }
     }
 
@@ -316,11 +355,11 @@ export function compileTimeline(
         const d = byId.get(id);
         if (d) bbox = unite(bbox, d.bbox);
       }
-      return { start: e.start, dur: e.dur, kind: e.kind, bbox };
+      return { start: e.start, dur: e.dur, kind: e.kind, actionId: e.actionId, bbox };
     });
     // A board still being written isn't over yet: no "show the whole board before erasing" move.
     const camera = planCamera(focus, sceneStart, contentEnd, { final: !input.partial });
-    scenes.push({ id: scene.id, kind: scene.kind, title: scene.title, start: sceneStart, contentEnd, end: cursor, pending: false, elements: timed, warnings: layout.warnings, camera });
+    scenes.push({ id: scene.id, kind: scene.kind, title: scene.title, start: sceneStart, contentEnd, end: cursor, pending: false, elements: timed, warnings: layout.warnings, camera, impacts: impacts.length ? impacts : undefined });
   }
 
   if (scenes.length) scenes[scenes.length - 1].end = scenes[scenes.length - 1].contentEnd + 0.6;

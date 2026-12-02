@@ -164,6 +164,103 @@ describe("repair of the newer board tools", () => {
     );
     expect(seg.actions[0]).toMatchObject({ kind: "trace", from: "sun", to: "leaf", target: null });
   });
+
+  it("repairs wave, gauge, equation, spotlight and new motions cleanly", () => {
+    const [seg] = repairSegments(
+      [
+        {
+          narration: "A wave rises while the meter climbs and the formula shines.",
+          actions: [
+            act({ id: "w", kind: "wave", text: "Wave", expr: "freq=2", cue: "A wave" }),
+            act({ id: "g", kind: "gauge", text: "Efficiency", cue: "meter climbs" }),
+            act({ id: "eq", kind: "equation", text: "E = mc²", cue: "formula shines" }),
+            act({ id: "bad_eq", kind: "equation", cue: "formula shines" }),
+            act({ id: "sp", kind: "spotlight", target: "eq", cue: "formula shines" }),
+            act({ id: "b", kind: "bounce", from: "w", cue: "wave rises" }),
+            act({ id: "fld", kind: "field", expr: "spacetime", text: "Spacetime", cue: "A wave" }),
+            act({ id: "str", kind: "stream", from: "w", to: "eq", icon: "zap", cue: "meter climbs" }),
+            act({ id: "bm", kind: "beam", from: "w", to: "eq", expr: "wave", cue: "formula shines" }),
+            act({ id: "sh", kind: "shake", target: "eq", cue: "formula shines" }),
+          ],
+        },
+      ],
+      { sceneId: "c1", sign: () => "" },
+    );
+    expect(seg.actions.map((a) => a.id)).toEqual(["w", "g", "eq", "sp", "b", "fld", "str", "bm", "sh"]);
+    expect(seg.actions[1].expr).toBe("50%");
+    expect(seg.actions[4].target).toBe("w");
+  });
+
+  it("repairs network, race, and choreographic motions (collide, spiral_in, launch, morph, fade_out)", () => {
+    const [seg] = repairSegments(
+      [
+        {
+          narration: "A network races probes while comets collide, spiral, launch, morph, and vanish.",
+          actions: [
+            act({ id: "nn", kind: "network", items: ["In: 3", "Out: 2"], cue: "A network" }),
+            act({ id: "rc", kind: "race", items: ["Light: 100", "Sound: 12"], cue: "races" }),
+            act({ id: "rcBad", kind: "race", items: ["Only one"], cue: "races" }),
+            act({ id: "c1", kind: "collide", from: "nn", to: "rc", cue: "collide" }),
+            act({ id: "cDrop", kind: "collide", target: "nn", to: null, cue: "collide" }),
+            act({ id: "sp", kind: "spiral_in", target: "nn", to: "rc", cue: "spiral" }),
+            act({ id: "ln", kind: "launch", target: "nn", cue: "launch" }),
+            act({ id: "mp", kind: "morph", target: "nn", to: "rc", cue: "morph" }),
+            act({ id: "fo", kind: "fade_out", target: "rc", cue: "vanish" }),
+          ],
+        },
+      ],
+      { sceneId: "c2", sign: () => "" },
+    );
+    expect(seg.actions.map((a) => a.id)).toEqual(["nn", "rc", "rcBad", "c1", "sp", "ln", "mp", "fo"]);
+    expect(seg.actions.find((a) => a.id === "rcBad")?.kind).toBe("list");
+    expect(seg.actions.find((a) => a.id === "c1")?.target).toBe("nn");
+  });
+
+  it("repairs machine, solar, spectrum, sim, and new motions (attract, repel, zoom_pop, wave_ride)", () => {
+    const [seg] = repairSegments(
+      [
+        {
+          narration: "A machine orbits a solar spectrum simulation that attracts, repels, pops, and rides waves.",
+          actions: [
+            act({ id: "mc", kind: "machine", text: "Cell", items: ["In -> Out"], cue: "A machine" }),
+            act({ id: "sl", kind: "solar", items: ["Sun", "Earth"], cue: "solar" }),
+            act({ id: "sp", kind: "spectrum", items: null, cue: "spectrum" }),
+            act({ id: "sm", kind: "sim", expr: "immune", cue: "simulation" }),
+            act({ id: "at", kind: "attract", from: "mc", to: "sl", cue: "attracts" }),
+            act({ id: "rp", kind: "repel", target: "mc", to: "sl", cue: "repels" }),
+            act({ id: "zp", kind: "zoom_pop", target: "sm", cue: "pops" }),
+            act({ id: "wr", kind: "wave_ride", target: "sl", cue: "rides waves" }),
+          ],
+        },
+      ],
+      { sceneId: "c3", sign: () => "" },
+    );
+    expect(seg.actions.map((a) => a.id)).toEqual(["mc", "sl", "sp", "sm", "at", "rp", "zp", "wr"]);
+    expect(seg.actions.find((a) => a.id === "sp")?.items?.length).toBeGreaterThanOrEqual(2);
+    expect(seg.actions.find((a) => a.id === "at")?.target).toBe("mc");
+  });
+
+  it("repairs diagram, algo, explode_apart, flip_card, and pulse_glow cleanly", () => {
+    const [seg] = repairSegments(
+      [
+        {
+          narration: "A diagram stacks layers while self-attention flips, glows, and shatters myths.",
+          actions: [
+            act({ id: "dg", kind: "diagram", expr: "stack", items: ["App", "Model", "GPU"], cue: "stacks layers" }),
+            act({ id: "dgDef", kind: "diagram", expr: null, items: null, cue: "A diagram" }),
+            act({ id: "al", kind: "algo", expr: "attention", items: ["The", "cat", "sat"], cue: "self-attention" }),
+            act({ id: "ex", kind: "explode_apart", target: "dg", cue: "shatters" }),
+            act({ id: "fl", kind: "flip_card", from: "al", cue: "flips" }),
+            act({ id: "pg", kind: "pulse_glow", target: "al", cue: "glows" }),
+          ],
+        },
+      ],
+      { sceneId: "c4", sign: () => "" },
+    );
+    expect(seg.actions.map((a) => a.id)).toEqual(["dg", "dgDef", "al", "ex", "fl", "pg"]);
+    expect(seg.actions.find((a) => a.id === "dgDef")?.items?.length).toBeGreaterThanOrEqual(2);
+    expect(seg.actions.find((a) => a.id === "fl")?.target).toBe("al");
+  });
 });
 
 describe("streamed plan with chapter 1", () => {

@@ -9,7 +9,33 @@ import type { Action, GeneratedSegment, Segment } from "./schema";
  * lengths, known icons, and cues that actually occur in the narration.
  */
 
-const LIMITS: Record<string, number> = { text: 60, note: 90, box: 40, circle: 36, icon: 30, callout: 40, arrow: 28, line: 28, plot: 30, number: 24, trace: 16 };
+const LIMITS: Record<string, number> = {
+  text: 60,
+  note: 90,
+  box: 40,
+  circle: 36,
+  icon: 30,
+  callout: 40,
+  arrow: 28,
+  line: 28,
+  plot: 30,
+  number: 24,
+  trace: 16,
+  equation: 56,
+  gauge: 36,
+  wave: 36,
+  field: 36,
+  network: 36,
+  race: 36,
+  machine: 36,
+  solar: 36,
+  spectrum: 36,
+  sim: 36,
+  diagram: 36,
+  algo: 36,
+  stream: 24,
+  beam: 28,
+};
 
 export function cleanNarration(s: string): string {
   return s
@@ -89,7 +115,37 @@ function repairAction(a: Action, narration: string, index: number): Action | nul
       }
       break;
     case "particles":
+    case "wave":
+    case "field":
+    case "network":
+    case "machine":
+    case "solar":
+    case "sim":
       break;
+    case "diagram":
+      if (!out.items?.length) out.items = ["Core", "Middle", "Outer"];
+      break;
+    case "algo":
+      if (!out.items?.length) out.items = ["A", "B", "C", "D"];
+      break;
+    case "spectrum":
+      if (!out.items?.length) out.items = ["Low", "Medium", "High"];
+      break;
+    case "race":
+      if (!out.items?.length) return null;
+      if (out.items.length < 2) out.kind = "list";
+      break;
+    case "equation":
+      if (!out.text) return null;
+      break;
+    case "gauge": {
+      const hasNum = (s: string | null) => !!s && /-?\d/.test(s);
+      if (!hasNum(out.expr) && !hasNum(out.text)) {
+        if (!out.text) return null;
+        out.expr = "50%";
+      }
+      break;
+    }
     case "timeline":
     case "pie":
       if (!out.items?.length) return null;
@@ -104,7 +160,12 @@ function repairAction(a: Action, narration: string, index: number): Action | nul
       break;
     case "orbit":
     case "move":
-      // Something moves around or over to another element: both are needed.
+    case "collide":
+    case "spiral_in":
+    case "morph":
+    case "attract":
+    case "repel":
+      // Something moves around, slams into, spirals into, morphs into, attracts to, or repels from another element.
       if (!out.target) out.target = out.from;
       if (!out.target || !out.to) return null;
       break;
@@ -112,6 +173,17 @@ function repairAction(a: Action, narration: string, index: number): Action | nul
     case "swing":
     case "vibrate":
     case "grow":
+    case "bounce":
+    case "float":
+    case "breathe":
+    case "shake":
+    case "launch":
+    case "fade_out":
+    case "zoom_pop":
+    case "wave_ride":
+    case "explode_apart":
+    case "flip_card":
+    case "pulse_glow":
       if (!out.target) out.target = out.from ?? out.to;
       if (!out.target) return null;
       break;
@@ -125,6 +197,8 @@ function repairAction(a: Action, narration: string, index: number): Action | nul
       break;
     case "arrow":
     case "line":
+    case "stream":
+    case "beam":
       if (!out.from || !out.to) return null;
       break;
     case "callout":
@@ -166,7 +240,7 @@ export function repairSegments(segs: GeneratedSegment[], opts: RepairOptions): S
     const narration = cleanNarration(seg.narration ?? "");
     if (narration.length < 3) continue;
     const actions: Action[] = [];
-    for (const a of (seg.actions ?? []).slice(0, opts.maxActionsPerSegment ?? 6)) {
+    for (const a of (seg.actions ?? []).slice(0, opts.maxActionsPerSegment ?? 10)) {
       const fixed = repairAction(a, narration, actionIndex++);
       if (!fixed) continue;
       let id = fixed.id;

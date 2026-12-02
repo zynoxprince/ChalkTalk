@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { FIXTURE_SCENES } from "@/lib/lesson/fixture";
 import { compileTimeline, type AudioInfo } from "@/lib/board/timeline";
 import { LessonPlayer, type AudioOut } from "@/lib/player/player";
+import { detectSfxCues } from "@/lib/player/sfx";
 
 class FakeNode {
   buffer: AudioBuffer | null = null;
+  playbackRate = { value: 1 };
   started: { when: number; offset: number } | null = null;
   stopped = false;
   connect() {}
@@ -17,6 +19,18 @@ class FakeNode {
   }
 }
 
+class FakeGain {
+  gain = { value: 1 };
+  connected = false;
+  disconnected = false;
+  connect() {
+    this.connected = true;
+  }
+  disconnect() {
+    this.disconnected = true;
+  }
+}
+
 class FakeCtx implements AudioOut {
   currentTime = 100;
   state = "running";
@@ -24,10 +38,16 @@ class FakeCtx implements AudioOut {
   baseLatency = 0;
   destination = {} as AudioNode;
   nodes: FakeNode[] = [];
+  gains: FakeGain[] = [];
   createBufferSource() {
     const n = new FakeNode();
     this.nodes.push(n);
     return n as unknown as AudioBufferSourceNode;
+  }
+  createGain() {
+    const g = new FakeGain();
+    this.gains.push(g);
+    return g as unknown as GainNode;
   }
 }
 
@@ -148,6 +168,36 @@ describe("LessonPlayer", () => {
     expect(player.time()).toBeCloseTo(4);
     expect(ctx.nodes.length).toBe(0);
   });
+
+  it("changes playback speed smoothly without losing audio/visual sync", () => {
+    const { ctx, tl, player } = setup();
+    player.play();
+    ctx.currentTime += 2;
+    expect(player.time()).toBeCloseTo(2);
+    player.setPlaybackRate(1.5);
+    expect(player.playbackRate).toBe(1.5);
+    const live = ctx.nodes.filter((n) => n.started && !n.stopped);
+    expect(live.length).toBeGreaterThan(0);
+    expect(live.every((n) => n.playbackRate.value === 1.5)).toBe(true);
+    // Future segment scheduling divides wait time by playback rate.
+    const nextSeg = tl.segments.find((s) => s.start > 2)!;
+    const nextNode = live.find((n) => n.started!.when > ctx.currentTime)!;
+    expect(nextNode.started!.when - ctx.currentTime).toBeCloseTo((nextSeg.start - 2) / 1.5);
+    ctx.currentTime += 2;
+    expect(player.time()).toBeCloseTo(5);
+  });
+
+  it("mutes and unmutes immediately via GainNode mid-playback", () => {
+    const { ctx, player } = setup();
+    player.play();
+    expect(ctx.gains[0].gain.value).toBe(1);
+    player.toggleMute();
+    expect(player.muted).toBe(true);
+    expect(ctx.gains[0].gain.value).toBe(0);
+    player.toggleMute();
+    expect(player.muted).toBe(false);
+    expect(ctx.gains[0].gain.value).toBe(1);
+  });
 });
 
 describe("fallback narrator", () => {
@@ -214,5 +264,27 @@ describe("fallback narrator", () => {
     player.pause();
     expect(narrator.talking).toBeNull();
     advance(1);
+  });
+});
+
+describe("procedural motion SFX detector", () => {
+  it("emits cues on hero pops, impacts, chimes, whooshes and stays silent on large seeks", () => {
+    const audio = new Map<string, AudioInfo>();
+    for (const s of FIXTURE_SCENES) for (const g of s.segments) audio.set(g.id, { duration: 4, ok: true });
+    const tl = compileTimeline(FIXTURE_SCENES.map((scene) => ({ scene })), audio, { complete: true });
+
+    // Large seek (> 0.4s) produces zero cues so scrubbing stays quiet.
+    expect(detectSfxCues(tl, 0, 5)).toEqual([]);
+    // Backward scrub produces zero cues.
+    expect(detectSfxCues(tl, 5, 4.9)).toEqual([]);
+
+    // Step across the full timeline in 0.05s playback ticks and verify rich SFX cues fire.
+    const seen = new Set<string>();
+    for (let t = 0; t < tl.duration; t += 0.05) {
+      for (const cue of detectSfxCues(tl, t, t + 0.05)) seen.add(cue);
+    }
+    expect(seen.has("pop")).toBe(true);
+    expect(seen.has("whoosh")).toBe(true);
+    expect(seen.has("impact")).toBe(true);
   });
 });
