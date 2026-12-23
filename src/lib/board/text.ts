@@ -52,6 +52,21 @@ export function wrap(text: string, maxWidth: number, size: number): string[] {
   return lines.length ? lines : [""];
 }
 
+/** The same number of lines, but evenly long: "a minute!" instead of a lone "minute!" at the end. */
+function balanced(text: string, lines: string[], maxWidth: number, size: number): string[] {
+  if (lines.length < 2) return lines;
+  let best = lines;
+  for (let lo = maxWidth * 0.35, hi = maxWidth, i = 0; i < 9; i++) {
+    const mid = (lo + hi) / 2;
+    const tried = wrap(text, mid, size);
+    if (tried.length <= lines.length && tried.every((l) => textWidth(l, size) <= mid)) {
+      best = tried;
+      hi = mid;
+    } else lo = mid;
+  }
+  return best;
+}
+
 export interface FittedText {
   size: number;
   lines: string[];
@@ -78,7 +93,8 @@ export function fitText(
     const width = Math.max(...lines.map((l) => textWidth(l, size)));
     const height = lines.length * size * lh;
     if (lines.length <= maxLines && width <= maxWidth && height <= maxHeight) {
-      return { size, lines, lineHeight: lh, width, height };
+      const even = balanced(text, lines, maxWidth, size);
+      return { size, lines: even, lineHeight: lh, width: Math.max(...even.map((l) => textWidth(l, size))), height };
     }
   }
   // Fallback: smallest size, clipped to maxLines with an ellipsis.

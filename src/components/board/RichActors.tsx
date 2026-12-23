@@ -4,6 +4,8 @@ import { clamp01, easeOutCubic, springOut } from "@/lib/board/anim";
 import type { ThemePalette } from "@/lib/board/themes";
 import { EXTRA_RICH_ALIASES, renderExtraActor } from "./RichActorsExtra";
 import { LIFE_ALIASES, renderLifeActor } from "./RichActorsLife";
+import { NATURE_ALIASES, renderNature } from "./RichActorsNature";
+import { renderThing, THING_ALIASES } from "./RichActorsThings";
 
 /**
  * Kurzgesagt-inspired, multi-layered living vector actors rendered in pure
@@ -28,10 +30,8 @@ const RICH_ALIASES: Record<string, string> = {
   rocket: "rocket",
   leaf: "leaf",
   cpu: "cpu",
-  server: "cpu",
   microchip: "cpu",
   "flask-conical": "flask",
-  "test-tube": "flask",
   cloud: "cloud",
   "cloud-rain": "cloud-rain",
   "cloud-lightning": "cloud-lightning",
@@ -42,19 +42,15 @@ const RICH_ALIASES: Record<string, string> = {
   settings: "cog",
   lightbulb: "lightbulb",
   coins: "coins",
-  banknote: "coins",
-  "piggy-bank": "coins",
   shield: "shield",
   "shield-check": "shield",
   satellite: "satellite",
-  radio: "satellite",
-  wifi: "satellite",
   moon: "moon",
   flame: "flame",
 };
 
 export function hasRichActor(iconName: string | undefined): boolean {
-  return !!iconName && (iconName in RICH_ALIASES || iconName in EXTRA_RICH_ALIASES || iconName in LIFE_ALIASES);
+  return !!iconName && (iconName in RICH_ALIASES || iconName in EXTRA_RICH_ALIASES || iconName in LIFE_ALIASES || iconName in THING_ALIASES || iconName in NATURE_ALIASES);
 }
 
 /** Staggered smooth entrance scale for sub-layers (0 -> 1). */
@@ -82,7 +78,7 @@ export interface RichActorProps {
 }
 
 export function RichActor({ name, x, y, size, color, lp, age, still, palette, uid }: RichActorProps) {
-  const actor = RICH_ALIASES[name] ?? EXTRA_RICH_ALIASES[name] ?? LIFE_ALIASES[name];
+  const actor = RICH_ALIASES[name] ?? EXTRA_RICH_ALIASES[name] ?? LIFE_ALIASES[name] ?? THING_ALIASES[name] ?? NATURE_ALIASES[name];
   if (!actor || lp <= 0) return null;
   const t = still ? 0 : Math.max(0, age + lp * 0.4);
   const dark = palette.dark;
@@ -91,7 +87,15 @@ export function RichActor({ name, x, y, size, color, lp, age, still, palette, ui
 
   return (
     <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(4)})`}>
-      {name in RICH_ALIASES ? renderActor(actor, { color, lp, t, dark, id, still }) : name in LIFE_ALIASES ? renderLifeActor(actor, { lp, t, dark }) : renderExtraActor(actor, { color, lp, t, dark, id, still })}
+      {name in RICH_ALIASES
+        ? renderActor(actor, { color, lp, t, dark, id, still })
+        : name in LIFE_ALIASES
+          ? renderLifeActor(actor, { lp, t, dark })
+          : name in THING_ALIASES
+            ? renderThing(actor, { lp, t, dark })
+            : name in NATURE_ALIASES
+              ? renderNature(actor, { lp, t, dark })
+              : renderExtraActor(actor, { color, lp, t, dark, id, still })}
     </g>
   );
 }

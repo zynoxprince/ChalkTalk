@@ -345,12 +345,12 @@ export function compileTimeline(
     for (const e of timed) {
       if (!e.motion) continue;
       const mStart = e.start + e.dur;
-      for (const id of e.motion.targets) {
+      e.motion.targets.forEach((id, k) => {
         const target = byId.get(id);
-        if (!target) continue;
-        target.motions = [...(target.motions ?? []), { ...e.motion, start: mStart }];
+        if (!target) return;
+        target.motions = [...(target.motions ?? []), { ...e.motion!, start: mStart + k * (e.motion!.stagger ?? 0) }];
         target.ambient = true;
-      }
+      });
       if (e.motion.type === "collide") {
         const hitAt = mStart + COLLIDE_IMPACT_TIME;
         impacts.push(hitAt);

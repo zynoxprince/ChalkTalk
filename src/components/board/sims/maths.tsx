@@ -86,7 +86,7 @@ export const compoundGrowth: Sim = (s) => {
       {rows.map(([name, value, color], i) => (
         <g key={name} transform={`translate(${n(px)} ${212 + i * 66})`}>
           <rect y={-17} width={20} height={20} rx={5} fill={color} />
-          <Label x={30} y={0} size={24} color={c.ink}>
+          <Label x={30} y={0} size={24} color={c.ink} room={W - px - 42}>
             {name}
           </Label>
           <Label x={30} y={30} size={29} color={color}>
@@ -113,8 +113,8 @@ export const fourier: Sim = (s) => {
   const weight = (k: number) => (k < before ? (k < count ? 1 : 1 - fresh) : k < count ? fresh : 0);
   const speed = 1.55;
   const angle = (s.still ? 2.35 : t) * speed;
-  const size = 84;
   const [cx, cy] = [W * 0.21, H * 0.47];
+  const size = Math.min(84, (cx - 10) / 1.72); // with all its circles stretched out it reaches this far
   const wide = 9;
   const sum = (a: number) => {
     let y = 0;
@@ -179,7 +179,7 @@ export const pythagoras: Sim = (s) => {
   const k = s.scrub !== null ? s.scrub : s.still ? 1 : q < 2.2 ? 0 : q < 5.6 ? (q - 2.2) / 3.4 : q < 10.6 ? 1 : 1 - smooth((q - 10.6) / 1.6);
   const [a, b] = [112, 196];
   const side = a + b;
-  const [x0, y0] = [W * 0.55, (H - side) / 2 - 12];
+  const [x0, y0] = [Math.min(W * 0.55, W - side - 24), (H - side) / 2 - 12];
   const first = smooth(k / 0.5);
   const then = smooth((k - 0.45) / 0.55);
   const before = 1 - smooth(k / 0.3);
@@ -193,7 +193,10 @@ export const pythagoras: Sim = (s) => {
   ];
   const tilted: Pt[] = [[a, 0], [side, a], [b, side], [0, b]];
   const put = (pts: Pt[]) => pts.map(([x, y]) => `${n(x0 + x)},${n(y0 + y)}`).join(" ");
-  const [tx, ty, zoom] = [W * 0.13, 262, 0.92];
+  const [tx, ty] = [W * 0.13, 262];
+  const zoom = Math.min(0.92, (x0 - 74 - tx) / b);
+  // An arrow in the middle of the gap between the triangle and the square.
+  const [mid, half] = [(tx + b * zoom + x0) / 2, Math.min(31, (x0 - tx - b * zoom) / 2 - 14)];
   return (
     <>
       {/* one triangle, with its sides named */}
@@ -214,7 +217,7 @@ export const pythagoras: Sim = (s) => {
       <Label x={tx + 86} y={130} size={27} color={c.ink} anchor="middle">
         in one square
       </Label>
-      <Arrow from={[W * 0.4, H * 0.45]} to={[W * 0.4 + 62, H * 0.45]} color={c.ink} width={5} head={17} opacity={0.5} />
+      <Arrow from={[mid - half, H * 0.45]} to={[mid + half, H * 0.45]} color={c.ink} width={5} head={17} opacity={0.5} />
 
       <rect x={n(x0)} y={n(y0)} width={side} height={side} fill={c.ink} fillOpacity={0.04} />
       <polygon points={put(tilted)} fill={c.orange} opacity={n(before * 0.42)} />
@@ -327,22 +330,22 @@ export const bellCurve: Sim = (s) => {
       <Label x={px + (total > 99 ? 82 : 58)} y={86} size={26} color={c.ink}>
         balls
       </Label>
-      <Label x={px} y={146} size={26} color={c.ink}>
+      <Label x={px} y={146} size={26} color={c.ink} room={W - px - 14}>
         at every peg:
       </Label>
-      <Label x={px} y={176} size={26} color={c.ink}>
+      <Label x={px} y={176} size={26} color={c.ink} room={W - px - 14}>
         left or right, by luck
       </Label>
-      <Label x={px} y={236} size={26} color={c.blue}>
+      <Label x={px} y={236} size={26} color={c.blue} room={W - px - 14}>
         middle: {choose(PEGS, PEGS / 2)} ways there
       </Label>
-      <Label x={px} y={268} size={26} color={c.orange}>
+      <Label x={px} y={268} size={26} color={c.orange} room={W - px - 14}>
         far edge: just 1 way
       </Label>
-      <Label x={px} y={332} size={27} color={c.red} opacity={n(clamp01((total - 24) / 40))}>
+      <Label x={px} y={332} size={27} color={c.red} room={W - px - 14} opacity={n(clamp01((total - 24) / 40))}>
         so luck adds up
       </Label>
-      <Label x={px} y={362} size={27} color={c.red} opacity={n(clamp01((total - 24) / 40))}>
+      <Label x={px} y={362} size={27} color={c.red} room={W - px - 14} opacity={n(clamp01((total - 24) / 40))}>
         to a bell curve
       </Label>
     </>
@@ -492,7 +495,7 @@ export const gridWarp: Sim = (s) => {
       <Label x={mid} y={74} size={42} color={c.accent} anchor="middle">
         {shown.name}
       </Label>
-      <Label x={mid} y={108} size={24} color={c.ink} anchor="middle" opacity={0.8}>
+      <Label x={mid} y={108} size={24} color={c.ink} anchor="middle" opacity={0.8} room={2 * (W - 12 - mid)}>
         {shown.says}
       </Label>
       <path d={`M${n(mid - 66)} 150H${n(mid - 82)}V262H${n(mid - 66)}M${n(mid + 66)} 150H${n(mid + 82)}V262H${n(mid + 66)}`} fill="none" stroke={c.ink} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" />

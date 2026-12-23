@@ -36,6 +36,12 @@ export interface MotionSpec {
   floor?: number;
   /** A `drop` with nowhere to fall is tossed up this high first. */
   hop?: number;
+  /** A `spin` that the picture does by itself: it only has to be told to hurry. */
+  inner?: boolean;
+  /** Seconds by which each further target starts after the one before. */
+  stagger?: number;
+  /** Colour of a glow, if one was asked for. */
+  color?: string;
 }
 
 export interface TimedMotion extends MotionSpec {
@@ -104,6 +110,9 @@ function edgeToward(b: Box, toward: Pt, pad: number): Pt {
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
+/** How much something swells as it breathes: a share of its size, but a big box shouldn't push into its neighbours. */
+const swell = (b: Box, share: number) => Math.min(share, 12 / Math.max(b.w, b.h));
+
 /** Transient visual FX spawned by choreographic motions (shockwaves, speed lines, sparkle bursts, force arcs, shatter shards, radiant halos). */
 export interface MotionEffect {
   type: "collide" | "launch" | "morph" | "attract" | "repel" | "explode" | "glow";
@@ -113,6 +122,7 @@ export interface MotionEffect {
   at: Pt;
   /** Direction angle in radians (used by launch speed lines & force arcs). */
   angle?: number;
+  color?: string;
 }
 
 /** How an element is moved at a moment: `move` applies to all of it, `turn` only to its drawing (captions stay upright). */
@@ -123,6 +133,8 @@ export interface MotionFrame {
   effects?: MotionEffect[];
   /** How far `move` has carried it. */
   offset?: Pt;
+  /** Seconds that the picture's own animation is ahead of the clock (gears that turn faster). */
+  ahead?: number;
 }
 
 /**
@@ -145,6 +157,7 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
   let opacity = 1;
   let hasOpacity = false;
   const effects: MotionEffect[] = [];
+  let ahead = 0;
 
   for (const m of motions) {
     const s = t - m.start;
@@ -196,6 +209,10 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
       }
       case "spin":
         if (still) break;
+        if (m.inner) {
+          ahead += 2.4 * easedTime(s);
+          break;
+        }
         rot += (360 * easedTime(s)) / SPIN_PERIOD;
         pivot ??= centerOf(drawing);
         break;
@@ -250,7 +267,7 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
       case "breathe": {
         if (still) break;
         const ramp = Math.min(1, s / 0.6);
-        const pulse = 1 + 0.095 * Math.sin((2 * Math.PI * s) / BREATHE_PERIOD) * ramp;
+        const pulse = 1 + swell(bbox, 0.095) * Math.sin((2 * Math.PI * s) / BREATHE_PERIOD) * ramp;
         scaleX *= pulse;
         scaleY *= pulse;
         break;
@@ -557,7 +574,7 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
         const w = s * 2.5;
         dx += Math.sin(w * 0.5) * 26 * ramp;
         dy += Math.sin(w) * 16 * ramp;
-        rot += Math.cos(w) * 9.5 * ramp;
+        rot += Math.cos(w) * 7 * ramp;
         pivot ??= centerOf(drawing);
         break;
       }
@@ -607,10 +624,10 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
       case "pulse_glow": {
         if (still) break;
         const ramp = Math.min(1, s / 0.55);
-        const pulse = 1 + 0.055 * Math.sin(s * 3.4) * ramp;
+        const pulse = 1 + swell(bbox, 0.055) * Math.sin(s * 3.4) * ramp;
         scaleX *= pulse;
         scaleY *= pulse;
-        effects.push({ type: "glow", phase: (s * 0.55) % 1, at: c });
+        effects.push({ type: "glow", phase: (s * 0.55) % 1, at: c, color: m.color });
         break;
       }
     }
@@ -626,13 +643,14 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
   }
   const turn = rot && pivot ? `rotate(${r1(rot)} ${r1(pivot[0])} ${r1(pivot[1])})` : undefined;
   const outOpacity = hasOpacity ? Math.max(0, Math.min(1, opacity)) : undefined;
-  if (!move.length && !turn && outOpacity === undefined && !effects.length) return undefined;
+  if (!move.length && !turn && outOpacity === undefined && !effects.length && !ahead) return undefined;
   return {
     move: move.length ? move.join(" ") : undefined,
     turn,
     opacity: outOpacity,
     effects: effects.length ? effects : undefined,
     offset: dx || dy ? [dx, dy] : undefined,
+    ahead: ahead || undefined,
   };
 }
 

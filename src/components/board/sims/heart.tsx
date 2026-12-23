@@ -125,14 +125,14 @@ export const heart: Sim = (s) => {
       <Label x={cx + 128} y={150} size={24} color={c.red}>
         from lungs
       </Label>
-      <Label x={cx - 142} y={H - 24} size={24} color={c.blue} anchor="end" halo={c.bg}>
+      <Label x={cx - 98} y={H - 20} size={24} color={c.blue} halo={c.bg}>
         from body
       </Label>
 
-      <Label x={gx + gw / 2} y={128} size={32} color={tone} anchor="middle">
+      <Label x={gx + gw / 2} y={88} size={32} color={tone} anchor="middle" room={gw + 36}>
         {says}
       </Label>
-      <Label x={gx + gw / 2} y={164} size={27} color={c.ink} anchor="middle">
+      <Label x={gx + gw / 2} y={122} size={27} color={c.ink} anchor="middle" room={gw + 36}>
         {more}
       </Label>
       <rect x={n(gx - 8)} y={gy - 12} width={n(gw + 16)} height={gh + 14} rx={12} fill="#07130d" stroke={c.ink} strokeWidth={3} strokeOpacity={0.7} />

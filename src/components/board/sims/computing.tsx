@@ -83,10 +83,13 @@ export const gradientDescent: Sim = (s) => {
       <circle cx={n(ball[0])} cy={n(ball[1])} r={17} fill={c.orange} stroke={s.dark ? "rgba(255,255,255,0.7)" : "#fff"} strokeWidth={3} />
       <circle cx={n(ball[0] - 5)} cy={n(ball[1] - 5)} r={4.6} fill="#fff" opacity={0.75} />
 
-      <Label x={gx + gw / 2} y={62} size={31} color={kind === RATES[0] ? c.green : c.red} anchor="middle">
+      <Label x={gx + gw / 2} y={44} size={31} color={kind === RATES[0] ? c.green : c.red} anchor="middle">
         {kind.name}
       </Label>
-      <Label x={gx + gw / 2} y={120} size={24} color={c.ink} anchor="middle" opacity={0.8}>
+      <Label x={gx + gw / 2} y={74} size={23} color={c.ink} anchor="middle" opacity={0.75} room={2 * (W - 12 - gx - gw / 2)}>
+        {kind.says}
+      </Label>
+      <Label x={gx + gw / 2} y={122} size={24} color={c.ink} anchor="middle" opacity={0.8}>
         error after each step
       </Label>
       <path d={`M${n(gx)} ${gTop - 8}V${gFoot}H${n(gx + gw)}`} fill="none" stroke={c.ink} strokeWidth={3} strokeLinecap="round" opacity={0.55} />
@@ -97,9 +100,6 @@ export const gradientDescent: Sim = (s) => {
       ))}
       <Label x={gx + gw / 2} y={gFoot + 36} size={25} color={c.ink} anchor="middle">
         step {done + 1} of {STEPS}
-      </Label>
-      <Label x={W - 28} y={H - 22} size={24} color={c.ink} anchor="end" opacity={0.75}>
-        {kind.says}
       </Label>
     </>
   );
@@ -492,7 +492,7 @@ export const blockchain: Sim = (s) => {
               {i ? original[i - 1] : "0000"}
             </Label>
             <rect x={8} y={176} width={n(w - 16)} height={40} rx={9} fill={color} fillOpacity={0.2} />
-            <Label x={14} y={204} size={22} color={c.ink} opacity={0.7}>
+            <Label x={14} y={204} size={22} color={c.ink} opacity={0.7} room={w * 0.4}>
               its own
             </Label>
             <Label x={w - 14} y={204} size={24} color={color} anchor="end">
@@ -507,7 +507,7 @@ export const blockchain: Sim = (s) => {
       <Label x={W / 2} y={H - 58} size={26} color={c.ink} anchor="middle">
         {forged && spread > 0.3 ? `block 3 expects ${original[1]}, but block 2 is now ${hashes[1]}` : "a fingerprint changes completely if anything in the block changes"}
       </Label>
-      <Label x={W / 2} y={H - 24} size={24} color={c.ink} anchor="middle" opacity={0.7}>
+      <Label x={W / 2} y={H - 24} size={24} color={c.ink} anchor="middle" opacity={0.7} room={W - 48}>
         to hide it, you’d have to redo every block after it, faster than everyone else
       </Label>
     </>
@@ -611,7 +611,7 @@ export const backprop: Sim = (s) => {
         {head}
       </Label>
       {/* getting better */}
-      <Label x={W * 0.25 - 20} y={H - 32} size={25} color={c.ink} anchor="end" opacity={0.8}>
+      <Label x={W * 0.25 - 20} y={H - 32} size={25} color={c.ink} anchor="end" opacity={0.8} room={W * 0.25 - 34}>
         error each time:
       </Label>
       {SURE.map((v, i) => {

@@ -17,6 +17,7 @@ import {
   WASH,
 } from "./constants";
 import { countsUp, parseNumber, type NumberParts } from "./anim";
+import { ICON_EXTENTS } from "./iconExtents";
 import { iconNodes, resolveIcon, type IconNode } from "./icons";
 import { parsePlot } from "./expr";
 import { FLOOR, type MotionSpec } from "./motion";
@@ -98,7 +99,20 @@ export type Part =
   /** Beads that keep flowing along a finished arrow, showing its direction. */
   | { type: "flow"; d: string; trail: Pt[]; color: string; a: number; b: number }
   /** Rings that spread out and fade, to draw the eye. */
-  | { type: "ripple"; cx: number; cy: number; rx: number; ry: number; color: string; a: number; b: number }
+  | {
+      type: "ripple";
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+      /** How far the rings spread. */
+      reach: number;
+      /** Rounded corners instead of an ellipse, for things that are rectangular. */
+      square?: boolean;
+      color: string;
+      a: number;
+      b: number;
+    }
   /** A bar that grows up from `base` with its value counting up on top. */
   | {
       type: "bar";
@@ -593,13 +607,13 @@ export class Occupancy {
     this.mark({ col: c0, row: r0, w: c1 - c0 + 1, h: r1 - r0 + 1 });
   }
   /** Nearest free slot of the given size to (col,row), by distance between top-left corners. */
-  nearest(w: number, h: number, col: number, row: number): Cell | null {
+  nearest(w: number, h: number, col: number, row: number, ok?: (c: Cell) => boolean): Cell | null {
     let best: Cell | null = null;
     let bestD = Infinity;
     for (let r = 0; r + h <= GRID.rows; r++)
       for (let k = 0; k + w <= GRID.cols; k++) {
         const c = { col: k, row: r, w, h };
-        if (!this.fits(c)) continue;
+        if (!this.fits(c) || (ok && !ok(c))) continue;
         const d = Math.abs(k - col) + Math.abs(r - row) * 1.3;
         if (d < bestD) {
           bestD = d;
@@ -806,18 +820,22 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         warnings.push(`unknown icon "${a.icon}" for ${a.id}; drew a box instead`);
         return buildElement({ ...a, kind: "box", text: text || a.icon || "?" }, rect, warnings);
       }
-      const size = Math.max(36, Math.min(r.w, r.h - capH));
-      const ix = r.x + (r.w - size) / 2;
-      const iy = r.y + (r.h - capH - size) / 2;
+      // The picture itself is what gets sized and centred, not the square it's drawn in: a car is wide and low.
+      const [x0, y0, x1, y1] = (ICON_EXTENTS[name ?? ""] ?? [5, 5, 95, 95]).map((v) => v / 100);
+      const room = { w: r.w, h: r.h - capH };
+      const plain = Math.min(room.w, room.h);
+      const size = Math.max(36, Math.min(plain * 1.16, (room.w * 0.94) / (x1 - x0), (room.h * 0.94) / (y1 - y0)));
+      const ix = r.x + (r.w - size * (x0 + x1)) / 2;
+      // A low picture and its caption meet halfway.
+      const slack = text ? Math.max(0, (room.h - size * (y1 - y0)) / 2 - 10) / 2 : 0;
+      const iy = r.y + (room.h - size * (y0 + y1)) / 2 + slack;
       const parts: Part[] = [
         blobPart(ix + size * 0.53, iy + size * 0.54, size * 1.12, size * 1.04, washOf(a.color), seed + 3, 0, 0.2),
         { type: "icon", nodes, x: ix, y: iy, size, color, a: 0.08, b: text ? 0.72 : 1 },
       ];
-      // Drawings keep a small margin inside their square.
-      const drawing = inset({ x: ix, y: iy, w: size, h: size }, size * 0.05);
-      const hull = [drawing];
+      const hull: Rect[] = [{ x: ix + size * x0, y: iy + size * y0, w: size * (x1 - x0), h: size * (y1 - y0) }];
       if (text) {
-        const caption = textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 46, min: 18, maxLines: 2, anchor: "middle" });
+        const caption = textPart(text, { x: r.x - 10, y: r.y + r.h - capH - slack, w: r.w + 20, h: capH }, INK.ink, { max: 46, min: 18, maxLines: 2, anchor: "middle" });
         parts.push({ ...caption.part, a: 0.62, b: 1 });
         hull.push(caption.bbox);
       }
@@ -1882,11 +1900,14 @@ interface ArrowOpts {
   flow?: boolean;
   /** Where the label goes: 1 = above (right of a vertical arrow), -1 = below (left of it). */
   side?: 1 | -1;
+  others?: Others;
 }
+
+const NOTHING: Others = { boxes: [], paths: [] };
 
 /** An arrow along a route: two points for a straight one, more for a curve. */
 function arrowElement(id: string, actionId: string, route: Pt[], color: string, label: string | null, seed: number, opts: ArrowOpts = {}): BoardElement {
-  const { seq = 0, seqCount = 1, head = true, flow = false, side = 1 } = opts;
+  const { seq = 0, seqCount = 1, head = true, flow = false, side = 1, others = NOTHING } = opts;
   const p1 = route[0];
   const p2 = route[route.length - 1];
   const curved = route.length > 2;
@@ -1903,15 +1924,10 @@ function arrowElement(id: string, actionId: string, route: Pt[], color: string, 
   if (flow && head && len > 60) parts.push(flowPart(trimEnd(route, 18), color));
   let bbox = union(route.map(([x, y]) => ({ x, y, w: 1, h: 1 })));
   if (label) {
-    const [mx, my] = midAlong(route);
-    const vertical = Math.abs(p2[0] - p1[0]) < Math.abs(p2[1] - p1[1]);
-    const w = Math.max(160, Math.min(320, textWidth(label, 30) + 20));
-    const box: Rect = vertical
-      ? { x: side > 0 ? mx + 12 : mx - 12 - w, y: my - 24, w, h: 48 }
-      : { x: mx - w / 2, y: side > 0 ? my - 58 : my + 12, w, h: 46 };
-    const t = textPart(label, box, color, { max: 34, min: 18, maxLines: 2, anchor: vertical ? "start" : "middle", halo: BOARD_BG });
+    const spot = labelSpot(label, route, { w: Math.max(160, Math.min(320, textWidth(label, 30) + 20)), h: 47 }, side, others);
+    const t = textPart(label, spot.box, color, { max: 34, min: 18, maxLines: 2, anchor: spot.anchor, halo: BOARD_BG });
     // Left of a vertical arrow, the words end right next to it.
-    const shift = vertical && side < 0 ? box.w - t.bbox.w : 0;
+    const shift = spot.anchor === "start" && spot.side < 0 ? spot.box.w - t.bbox.w : 0;
     parts.push({ ...t.part, x: t.part.x + shift, a: 0.55, b: 1 });
     bbox = union([bbox, { ...t.bbox, x: t.bbox.x + shift }]);
   }
@@ -1927,14 +1943,49 @@ function quadPoints(p1: Pt, c: Pt, p2: Pt, n = 16): Pt[] {
   });
 }
 
+/** What else is on the board, for things that look for a clear way or a free spot. */
+interface Others {
+  boxes: Rect[];
+  /** Where connectors run. */
+  paths: Pt[][];
+}
+
+const overlap = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const within = ([x, y]: Pt, r: Rect, pad = 0) => x > r.x + pad && x < r.x + r.w - pad && y > r.y + pad && y < r.y + r.h - pad;
+
+/** Points along a polyline, about `step` apart. */
+function walk(path: Pt[], step = 8): Pt[] {
+  const out: Pt[] = [path[0]];
+  for (let i = 1; i < path.length; i++) {
+    const [p, q] = [path[i - 1], path[i]];
+    const k = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
+    for (let j = 1; j <= k; j++) out.push([p[0] + ((q[0] - p[0]) * j) / k, p[1] + ((q[1] - p[1]) * j) / k]);
+  }
+  return out;
+}
+
+/** How much of a spot is taken already: 0 is free, 1 is all of it. */
+function taken(spot: Rect, { boxes, paths }: Others): number {
+  let sum = 0;
+  for (const b of boxes) sum += overlap(spot, b) / (spot.w * spot.h);
+  for (const p of paths) if (walk(p).some((q) => within(q, spot, 4))) sum += 0.35;
+  return sum;
+}
+
+/** How far a route runs across other things, or off the board. */
+function trespass(route: Pt[], { boxes }: Others): number {
+  const edge: Rect = { x: 12, y: 24, w: BOARD_W - 24, h: BOARD_H - 40 };
+  return walk(route).filter((q) => !within(q, edge) || boxes.some((b) => within(q, b, 4))).length * 8;
+}
+
 /**
  * How a connector gets from one element to another: straight across the gap,
  * shifted sideways by `shift` (so a pair going there and back runs side by
- * side), or, when the two sit too close for a straight arrow to read, a curve
- * that loops around the side with more room.
+ * side). If something stands in the way it bows around it, and if the two sit
+ * too close for a straight arrow to read, it loops around the side.
  */
-function connectorRoute(fromRef: Ref, toRef: Ref, shift: Pt = [0, 0]): { route: Pt[]; side: 1 | -1 } {
-  const [from, to] = [fromRef.bbox, toRef.bbox];
+function connectorRoute(fromRef: Ref, toRef: Ref, shift: Pt, others: Others): { route: Pt[]; side: 1 | -1 } {
+  const [from, to] = [union(hullOf(fromRef)), union(hullOf(toRef))];
   const c1 = heartOf(fromRef);
   const c2 = heartOf(toRef);
   const p1 = leave(fromRef, c2, 12);
@@ -1943,7 +1994,9 @@ function connectorRoute(fromRef: Ref, toRef: Ref, shift: Pt = [0, 0]): { route: 
   const dy = c2[1] - c1[1];
   const d = Math.hypot(dx, dy) || 1;
   const gap = ((p2[0] - p1[0]) * dx + (p2[1] - p1[1]) * dy) / d;
-  const vertical = Math.abs(dy) >= Math.abs(dx);
+  const facing = facingOf(from, to);
+  const vertical = facing ? facing.axis === "y" : Math.abs(dy) >= Math.abs(dx);
+  const best = (options: { route: Pt[]; side: 1 | -1 }[]) => options.map((o, i) => ({ o, cost: trespass(o.route, others) + pathLength(o.route) * 0.12 + i * 4 })).sort((p, q) => p.cost - q.cost)[0].o;
   if (gap >= 44) {
     const route: Pt[] = [
       [p1[0] + shift[0], p1[1] + shift[1]],
@@ -1951,32 +2004,127 @@ function connectorRoute(fromRef: Ref, toRef: Ref, shift: Pt = [0, 0]): { route: 
     ];
     // Labels go on the outer side of a shifted pair.
     const side = vertical ? (shift[0] < 0 ? -1 : 1) : shift[1] > 0 ? -1 : 1;
-    return { route, side };
+    if (trespass(route, others) < 40) return { route, side };
+    const bows = [-1, 1].flatMap((s) => [0.24, 0.42, 0.62].map((k) => {
+      const out = clamp(d * k, 70, 340) * s;
+      const via: Pt = [(c1[0] + c2[0]) / 2 - (dy / d) * out, (c1[1] + c2[1]) / 2 + (dx / d) * out];
+      const bow = quadPoints(leave(fromRef, via, 12), via, leave(toRef, via, 14), 20);
+      return { route: bow, side: (vertical ? Math.sign(via[0] - (c1[0] + c2[0]) / 2) : -Math.sign(via[1] - (c1[1] + c2[1]) / 2)) as 1 | -1 };
+    }));
+    return best([{ route, side }, ...bows]);
   }
   // The loop leaves and enters at the drawings themselves (an icon, not the space around it).
-  const fa = fromRef.el?.art ?? from;
-  const ta = toRef.el?.art ?? to;
+  const fa = hullOf(fromRef)[0];
+  const ta = hullOf(toRef)[0];
   if (vertical) {
     // One above the other: loop around the right or left side.
     const room = BOARD_W - Math.max(from.x + from.w, to.x + to.w) >= Math.min(from.x, to.x) ? 1 : -1;
-    const s = shift[0] ? (Math.sign(shift[0]) as 1 | -1) : room;
-    const ex = (r: Rect) => (s > 0 ? r.x + r.w + 8 : r.x - 8);
-    const a: Pt = [ex(fa), fa.y + fa.h / 2];
-    const b: Pt = [ex(ta), ta.y + ta.h / 2];
-    const out = (s > 0 ? Math.max(a[0], b[0]) : Math.min(a[0], b[0])) + s * 110;
-    return { route: quadPoints(a, [out, (a[1] + b[1]) / 2], b), side: s };
+    const loop = (s: 1 | -1) => {
+      const ex = (r: Rect) => (s > 0 ? r.x + r.w + 8 : r.x - 8);
+      const a: Pt = [ex(fa), fa.y + fa.h / 2];
+      const b: Pt = [ex(ta), ta.y + ta.h / 2];
+      const out = (s > 0 ? Math.max(a[0], b[0]) : Math.min(a[0], b[0])) + s * 110;
+      return { route: quadPoints(a, [out, (a[1] + b[1]) / 2], b), side: s };
+    };
+    return shift[0] ? loop(Math.sign(shift[0]) as 1 | -1) : best([loop(room), loop(-room as 1 | -1)]);
   }
   // Side by side: loop over the top (or underneath, when the title is in the way).
   const top = Math.min(from.y, to.y);
   const bottom = Math.max(from.y + from.h, to.y + to.h);
   const room: 1 | -1 = top - GRID.y >= 60 || top - GRID.y >= BOARD_H - bottom ? -1 : 1;
-  const s = shift[1] ? (Math.sign(shift[1]) as 1 | -1) : room;
-  // Under a captioned drawing the caption is in the way, so a loop below leaves from the bottom of the whole element.
-  const ey = (art: Rect, r: Rect) => (s < 0 ? art.y - 8 : r.y + r.h + 8);
-  const a: Pt = [fa.x + fa.w / 2, ey(fa, from)];
-  const b: Pt = [ta.x + ta.w / 2, ey(ta, to)];
-  const out = (s < 0 ? Math.min(a[1], b[1]) : Math.max(a[1], b[1])) + s * 96;
-  return { route: quadPoints(a, [(a[0] + b[0]) / 2, out], b), side: s < 0 ? 1 : -1 };
+  const loop = (s: 1 | -1) => {
+    // Under a captioned drawing the caption is in the way, so a loop below leaves from the bottom of the whole element.
+    const ey = (art: Rect, r: Rect) => (s < 0 ? art.y - 8 : r.y + r.h + 8);
+    const a: Pt = [fa.x + fa.w / 2, ey(fa, from)];
+    const b: Pt = [ta.x + ta.w / 2, ey(ta, to)];
+    const out = (s < 0 ? Math.min(a[1], b[1]) : Math.max(a[1], b[1])) + s * 96;
+    return { route: quadPoints(a, [(a[0] + b[0]) / 2, out], b), side: (s < 0 ? 1 : -1) as 1 | -1 };
+  };
+  return shift[1] ? loop(Math.sign(shift[1]) as 1 | -1) : best([loop(room), loop(-room as 1 | -1)]);
+}
+
+/** Which way two things face each other, and how far apart they are (null if they sit diagonally, or overlap). */
+function facingOf(a: Rect, b: Rect): { axis: "x" | "y"; gap: number } | null {
+  const across = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const down = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (across > 0 && down <= 0) return { axis: "y", gap: -down };
+  if (down > 0 && across <= 0) return { axis: "x", gap: -across };
+  return null;
+}
+
+/** A spot for a connector's words, beside the middle of it: on the side asked for, unless that one is taken. */
+function labelSpot(label: string, route: Pt[], size: { w: number; h: number }, side: 1 | -1, others: Others, beside = true): { box: Rect; anchor: "start" | "middle"; side: 1 | -1 } {
+  const [mx, my] = midAlong(route);
+  const [p, q] = [route[0], route[route.length - 1]];
+  const vertical = beside && Math.abs(q[0] - p[0]) < Math.abs(q[1] - p[1]);
+  const at = (s: 1 | -1, w: number): Rect => (vertical ? { x: s > 0 ? mx + 12 : mx - 12 - w, y: my - size.h / 2, w, h: size.h } : { x: mx - w / 2, y: s > 0 ? my - 12 - size.h : my + 12, w, h: size.h });
+  const cost = (s: 1 | -1) => {
+    const words = at(s, Math.min(size.w, textWidth(label, 28)));
+    return taken(words, others) + (words.x < 8 || words.x + words.w > BOARD_W - 8 || words.y + words.h > BOARD_H - 8 ? 1 : 0);
+  };
+  const best = cost(side) > cost(-side as 1 | -1) + 0.1 ? (-side as 1 | -1) : side;
+  return { box: at(best, size.w), anchor: vertical ? "start" : "middle", side: best };
+}
+
+/** How much room a connector wants between two neighbours. What flows needs a little more than an arrow. */
+const ELBOW_ROOM: Record<string, number> = { arrow: 78, line: 74, stream: 98, beam: 92 };
+
+interface Placed {
+  a: Action;
+  rect: Rect;
+  built: BoardElement[];
+}
+
+/**
+ * Two drawings that touch leave no room for the arrow between them. So they both
+ * give way a little on the sides that face each other, as long as neither has to
+ * shrink too much for it.
+ */
+function makeRoom(placed: Placed[], acts: Action[]) {
+  const owner = (ref: string | null) => {
+    if (!ref) return undefined;
+    const id = ref.trim().replace(/(\[\d+\]|[.:]\d+)$/, "");
+    return placed.find((p) => p.a.id === id) ?? placed.find((p) => p.a.text?.trim().toLowerCase() === id.toLowerCase());
+  };
+  const links = acts.flatMap((a) => {
+    if (!isConnectorKind(a.kind)) return [];
+    const [p, q] = [owner(a.from), owner(a.to)];
+    return p && q && p !== q && p.built.length && q.built.length ? [{ p, q, need: ELBOW_ROOM[a.kind] ?? 78 }] : [];
+  });
+  if (!links.length) return;
+  const original = new Map(placed.map((p) => [p, p.rect]));
+  const seen = (p: Placed) => union(p.built.flatMap((e) => e.hull ?? [e.bbox]));
+  // Some drawings don't fill their space, so what they give isn't what shows: look again, and give a little more.
+  for (let round = 0; round < 3; round++) {
+    const give = new Map<Placed, { l: number; r: number; t: number; b: number }>();
+    const of = (p: Placed) => give.get(p) ?? give.set(p, { l: 0, r: 0, t: 0, b: 0 }).get(p)!;
+    for (const { p, q, need } of links) {
+      const [a, b] = [seen(p), seen(q)];
+      const facing = facingOf(a, b);
+      if (!facing || facing.gap >= need - 2) continue;
+      const each = (need - facing.gap) / 2;
+      if (facing.axis === "x") {
+        const [left, right] = a.x < b.x ? [p, q] : [q, p];
+        of(left).r = Math.max(of(left).r, each);
+        of(right).l = Math.max(of(right).l, each);
+      } else {
+        const [upper, lower] = a.y < b.y ? [p, q] : [q, p];
+        of(upper).b = Math.max(of(upper).b, each);
+        of(lower).t = Math.max(of(lower).t, each);
+      }
+    }
+    if (!give.size) return;
+    for (const [p, g] of give) {
+      const full = original.get(p)!;
+      const spare = { x: Math.max(0, p.rect.w - Math.max(full.w * 0.72, 120)), y: Math.max(0, p.rect.h - Math.max(full.h * 0.7, 88)) };
+      const kx = Math.min(1, spare.x / Math.max(1, g.l + g.r));
+      const ky = Math.min(1, spare.y / Math.max(1, g.t + g.b));
+      const [l, r, t, b] = [g.l * kx, g.r * kx, g.t * ky, g.b * ky];
+      if (l + r + t + b < 1) continue;
+      p.rect = { x: p.rect.x + l, y: p.rect.y + t, w: p.rect.w - l - r, h: p.rect.h - t - b };
+      p.built = buildElement(p.a, p.rect, []);
+    }
+  }
 }
 
 /** A gentle arc between two elements (for things that travel without an arrow). */
@@ -2057,10 +2205,14 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
   };
 
   // Pass 1: things that take space.
+  const placed: Placed[] = [];
   for (const a of acts) {
     if (!isElementKind(a.kind)) continue;
-    const cell = placeCell(occ, wants(a), a.kind);
-    const built = buildElement(a, cellRect(cell), warnings);
+    const rect = cellRect(placeCell(occ, wants(a), a.kind));
+    placed.push({ a, rect, built: buildElement(a, rect, warnings) });
+  }
+  makeRoom(placed, acts);
+  for (const { a, built } of placed) {
     if (!built.length) {
       warnings.push(`nothing to draw for ${a.id}`);
       continue;
@@ -2100,8 +2252,29 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
   }
   const pairSeen = new Map<string, number>();
 
-  // Pass 2: connectors and annotations, which need geometry of their targets.
-  for (const a of acts) {
+  // Pass 2: connectors and annotations, which need the geometry of what they're about. Connectors go
+  // first, so that whatever is written beside them can keep out of their way.
+  const extras: BoardElement[] = [];
+  const present = [...(opts.base ?? []), ...elements];
+  /** Everything on the board so far except these. */
+  const besides = (...ids: string[]): Others => {
+    const out: Others = { boxes: [], paths: [] };
+    for (const e of [...present, ...extras]) {
+      if (ids.includes(e.id) || e.motion || e.transient || !e.parts.length || MARKS.has(e.kind)) continue;
+      const path = pathOf(e);
+      if (path) out.paths.push(path);
+      else out.boxes.push(...(e.hull ?? [e.bbox]));
+    }
+    return out;
+  };
+  const add = (e: BoardElement, path?: Pt[], deps?: string[]) => {
+    if (deps) e.deps = deps;
+    extras.push(e);
+    register(e, path);
+  };
+  const joins = (a: Action) => isConnectorKind(a.kind) && !!resolve(a.from) && !!resolve(a.to);
+  const rest = acts.filter((a) => !isElementKind(a.kind));
+  for (const a of [...rest.filter(joins), ...rest.filter((r) => !joins(r))]) {
     if (isConnectorKind(a.kind)) {
       const from = resolve(a.from);
       const to = resolve(a.to);
@@ -2124,8 +2297,16 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
         const off = (k - (n - 1) / 2) * (a.kind === "stream" || a.kind === "beam" ? 60 : 36); // streams carry labels
         shift = [(-(v[1] - u[1]) / len) * off, ((v[0] - u[0]) / len) * off];
       }
-      const { route, side } = connectorRoute(from, to, shift);
+      const others = besides(...from.ids, ...to.ids);
+      const { route, side } = connectorRoute(from, to, shift, others);
+      const ends = [...from.ids, ...to.ids];
       if (a.kind === "stream") {
+        // On a short way, what flows runs on into the thing it's going to.
+        if (route.length === 2 && pathLength(route) < 130) {
+          const [p, q] = route;
+          const k = Math.min(46, 130 - pathLength(route)) / pathLength(route);
+          route[1] = [q[0] + (q[0] - p[0]) * k, q[1] + (q[1] - p[1]) * k];
+        }
         const color = colorOf(a.color, "blue");
         const iconName = resolveIcon(a.icon);
         const icon = iconName ? iconNodes(iconName) : null;
@@ -2151,16 +2332,13 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
         ];
         let bbox = onBoard(union(route.map(([x, y]) => ({ x: x - 18, y: y - 18, w: 36, h: 36 }))));
         if (label && (icon || label.length > 12)) {
-          const [mx, my] = midAlong(route);
-          const w = Math.max(150, Math.min(300, textWidth(label, 28) + 20));
-          const t = textPart(label, { x: mx - w / 2, y: side > 0 ? my - 56 : my + 14, w, h: 42 }, color, { max: 30, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG });
+          const spot = labelSpot(label, route, { w: Math.max(150, Math.min(300, textWidth(label, 28) + 20)), h: 42 }, side, others, false);
+          // Clear of the tokens passing by.
+          const t = textPart(label, { ...spot.box, y: spot.box.y - spot.side * 12 }, color, { max: 30, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG });
           parts.push({ ...t.part, a: 0.45, b: 1 });
           bbox = onBoard(union([bbox, t.bbox]));
         }
-        const e = el({ id: a.id, actionId: a.id, kind: "stream", label, bbox, parts, natural: 1.0, clickable: !!label, ambient: true });
-        e.deps = [...from.ids, ...to.ids];
-        elements.push(e);
-        register(e, route);
+        add(el({ id: a.id, actionId: a.id, kind: "stream", label, bbox, parts, natural: 1.0, clickable: !!label, ambient: true }), route, ends);
         continue;
       }
       if (a.kind === "beam") {
@@ -2172,23 +2350,16 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
         const parts: Part[] = [{ type: "beam", trail: route, color, tint: washOf(a.color, "orange"), speed, wavy, a: 0, b: 1 }];
         let bbox = onBoard(union(route.map(([x, y]) => ({ x: x - 22, y: y - 22, w: 44, h: 44 }))));
         if (label) {
-          const [mx, my] = midAlong(route);
-          const w = Math.max(160, Math.min(320, textWidth(label, 30) + 20));
-          const t = textPart(label, { x: mx - w / 2, y: side > 0 ? my - 58 : my + 14, w, h: 44 }, color, { max: 32, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG });
+          const spot = labelSpot(label, route, { w: Math.max(160, Math.min(320, textWidth(label, 30) + 20)), h: 44 }, side, others, false);
+          const t = textPart(label, spot.box, color, { max: 32, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG });
           parts.push({ ...t.part, a: 0.5, b: 1 });
           bbox = onBoard(union([bbox, t.bbox]));
         }
-        const e = el({ id: a.id, actionId: a.id, kind: "beam", label, bbox, parts, natural: 1.05, clickable: !!label, ambient: true });
-        e.deps = [...from.ids, ...to.ids];
-        elements.push(e);
-        register(e, route);
+        add(el({ id: a.id, actionId: a.id, kind: "beam", label, bbox, parts, natural: 1.05, clickable: !!label, ambient: true }), route, ends);
         continue;
       }
       const isArrow = a.kind === "arrow";
-      const e = arrowElement(a.id, a.id, route, colorOf(a.color), a.text?.trim() || null, seedFrom(a.id), { head: isArrow, flow: isArrow, side });
-      e.deps = [...from.ids, ...to.ids];
-      elements.push(e);
-      register(e, route);
+      add(arrowElement(a.id, a.id, route, colorOf(a.color), a.text?.trim() || null, seedFrom(a.id), { head: isArrow, flow: isArrow, side, others }), route, ends);
     } else if (a.kind === "trace") {
       // Along an arrow or a flow, or straight from one element to another.
       const along = resolve(a.target) ?? (a.from && a.to ? null : resolve(a.to ?? a.from));
@@ -2208,7 +2379,7 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
       }
       const e = buildTrace(a, trail);
       e.deps = deps;
-      elements.push(e);
+      extras.push(e);
     } else if (isMotionKind(a.kind)) {
       // A demonstration: an existing element starts to move.
       const target = resolve(a.target ?? a.from);
@@ -2222,23 +2393,22 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
       const destRef = to && to !== target ? to : null;
       const e = buildMotion(a, target, mayHaveTo ? destRef : null, refs);
       e.deps = [...target.ids, ...(destRef && mayHaveTo ? destRef.ids : [])];
-      elements.push(e);
+      extras.push(e);
     } else if (isAnnotationKind(a.kind)) {
       const target = resolve(a.target ?? a.to ?? a.from);
       if (!target) {
         warnings.push(`${a.kind} ${a.id}: unknown target "${a.target}"`);
         continue;
       }
-      const e = buildAnnotation(a, target, occ, warnings);
-      if (e) {
-        e.deps = target.ids;
-        elements.push(e);
-        register(e);
-      }
+      const e = buildAnnotation(a, target, occ, besides(...target.ids), warnings);
+      if (e) add(e, undefined, target.ids);
     }
   }
+  // Back in the order they were asked for: what comes later is drawn on top.
+  const turn = new Map(acts.map((a, i) => [a.id, i]));
+  extras.sort((p, q) => (turn.get(p.actionId) ?? 0) - (turn.get(q.actionId) ?? 0));
 
-  return { elements, warnings };
+  return { elements: [...elements, ...extras], warnings };
 }
 
 function pathOf(e: BoardElement): Pt[] | undefined {
@@ -2252,6 +2422,9 @@ function textInfo(e?: BoardElement) {
   return t && t.type === "text" ? t : null;
 }
 
+/** Pictures with a turn of their own: gears mesh, a globe goes round its axis. Asked to spin, they do that faster. */
+const TURNS_ITSELF = new Set(["cog", "settings", "earth", "globe"]);
+
 /** Motions that are about two things: the one that moves and the one it moves towards, around or away from. */
 const NEEDS_TO = new Set<string>(["orbit", "move", "collide", "spiral_in", "morph", "attract", "repel", "swap"]);
 /** One-off motions that should start right on their cue. */
@@ -2262,6 +2435,13 @@ function buildMotion(a: Action, target: Ref, to: Ref | null, all: ReadonlyMap<st
   const T = target.bbox;
   const type = a.kind as MotionKind;
   const motion: MotionSpec = { type, targets: target.ids };
+  if (type === "pulse_glow") {
+    // Of a whole flow or cycle its stations light up, one after the other; the arrows between them don't.
+    const stations = target.ids.filter((id) => !all.get(id)?.el?.kind.endsWith("arrow"));
+    if (stations.length) motion.targets = stations;
+    if (motion.targets.length > 1) motion.stagger = 0.45;
+    if (a.color) motion.color = colorOf(a.color);
+  }
   const base = { id: a.id, actionId: a.id, kind: a.kind, label: null, clickable: false };
   if (type === "orbit" && to) {
     // A dotted orbit path through the target's current position, then it starts to travel.
@@ -2308,6 +2488,7 @@ function buildMotion(a: Action, target: Ref, to: Ref | null, all: ReadonlyMap<st
       motion.hop = 130;
     }
   }
+  if (type === "spin" && TURNS_ITSELF.has(target.el?.iconName ?? "")) motion.inner = true;
   if (type === "tilt") {
     const deg = Number(String(a.expr ?? "").match(/-?\d+(?:\.\d+)?/)?.[0]);
     motion.factor = Number.isFinite(deg) && deg !== 0 ? clamp(deg, -180, 180) : 23.5;
@@ -2321,6 +2502,12 @@ function buildMotion(a: Action, target: Ref, to: Ref | null, all: ReadonlyMap<st
   return el({ ...base, bbox: path, parts: [], natural: SNAPPY.has(type) ? 0.15 : 0.3, motion });
 }
 
+/** Things without corners: rings around them are ellipses. */
+const ROUND = new Set(["circle", "cycle-node", "icon", "sketch", "number", "gauge", "particles"]);
+export const isRound = (e?: { kind: string }) => !!e && ROUND.has(e.kind);
+
+/** Marks made on top of something: they don't take up room of their own. */
+const MARKS = new Set(["title", "highlight", "underline", "circle_around", "cross_out", "pulse", "spotlight", "trace"]);
 /** Annotations that make their target give a little bump as they start. */
 const EMPHASIS = new Set(["pulse", "circle_around", "check", "callout", "spotlight"]);
 
@@ -2344,18 +2531,25 @@ function buildTrace(a: Action, trail: Pt[]): BoardElement {
   });
 }
 
-function buildAnnotation(a: Action, target: Ref, occ: Occupancy, warnings: string[]): BoardElement | null {
+function buildAnnotation(a: Action, target: Ref, occ: Occupancy, others: Others, warnings: string[]): BoardElement | null {
   const seed = seedFrom(a.id);
   const T = target.bbox;
   const base = { id: a.id, actionId: a.id, kind: a.kind, label: null, clickable: false, targets: EMPHASIS.has(a.kind) ? target.ids : undefined };
   switch (a.kind) {
     case "pulse": {
-      // Rings spread out from the target while it bumps: "look here".
-      const [cx, cy] = center(T);
+      // Rings in the shape of the target spread out from it while it bumps: "look here".
+      const shape = target.el?.hull?.[0] ?? T;
+      const [cx, cy] = center(shape);
       const color = colorOf(a.color, "orange");
-      const rx = T.w / 2 + 22;
-      const ry = T.h / 2 + 22;
-      return el({ ...base, bbox: onBoard({ x: cx - rx * 1.4, y: cy - ry * 1.4, w: rx * 2.8, h: ry * 2.8 }), parts: [{ type: "ripple", cx, cy, rx, ry, color, a: 0, b: 1 }], natural: 1.35, transient: true });
+      const [rx, ry] = [shape.w / 2 + 8, shape.h / 2 + 8];
+      const reach = clamp(Math.min(shape.w, shape.h) * 0.36, 28, 64);
+      return el({
+        ...base,
+        bbox: onBoard({ x: cx - rx - reach, y: cy - ry - reach, w: (rx + reach) * 2, h: (ry + reach) * 2 }),
+        parts: [{ type: "ripple", cx, cy, rx, ry, reach, square: !isRound(target.el), color, a: 0, b: 1 }],
+        natural: 1.35,
+        transient: true,
+      });
     }
     case "spotlight": {
       // Softly dims the board outside a warm glowing focus ellipse around the target.
@@ -2430,22 +2624,25 @@ function buildAnnotation(a: Action, target: Ref, occ: Occupancy, warnings: strin
     case "check": {
       const color = colorOf(a.color, "green");
       const s = clamp(T.h * 0.9, 40, 80);
-      let x0 = T.x + T.w + 16;
-      let y0 = T.y + (T.h - s) / 2;
-      if (x0 + s > BOARD_W - 20) {
-        if (T.x - s - 16 >= 20) {
-          x0 = T.x - s - 16; // left of the target, like a tick in the margin
-        } else {
-          x0 = T.x + T.w - s;
-          y0 = T.y - s - 6;
-        }
-      }
+      // Beside it if that's free, otherwise stamped on a corner.
+      const spots: Pt[] = [
+        [T.x + T.w + 16, T.y + (T.h - s) / 2],
+        [T.x + T.w - s * 0.62, T.y - s * 0.46],
+        [T.x + T.w - s * 0.62, T.y + T.h - s * 0.56],
+        [T.x - s - 16, T.y + (T.h - s) / 2],
+        [T.x - s * 0.38, T.y - s * 0.46],
+      ];
+      const cost = ([x, y]: Pt, i: number) => taken({ x, y, w: s, h: s }, others) + i * 0.05 + (x < 20 || x + s > BOARD_W - 20 || y < TITLE.baseline + 20 || y + s > BOARD_H - 16 ? 3 : 0);
+      const [x0, y0] = spots.map((at, i) => ({ at, c: cost(at, i) })).sort((p, q) => p.c - q.c)[0].at;
       const pts: Pt[] = [
         [x0, y0 + s * 0.55],
         [x0 + s * 0.38, y0 + s],
         [x0 + s, y0],
       ];
-      return el({ ...base, bbox: { x: x0, y: y0, w: s, h: s }, parts: strokeParts(roughLinear(pts, seed, { stroke: color, strokeWidth: 6 }), color, 6, 0, 1, pts), natural: 0.45, pop: true, sparkle: { color } });
+      const tick = roughLinear(pts, seed, { stroke: color, strokeWidth: 6 });
+      // A paper-coloured edge keeps it readable on top of an outline.
+      const edge = tick.map((p): Part => ({ type: "stroke", d: p.d, color: BOARD_BG, width: 15, a: p.span[0], b: p.span[1] }));
+      return el({ ...base, bbox: { x: x0, y: y0, w: s, h: s }, parts: [...edge, ...strokeParts(tick, color, 6, 0, 1, pts)], natural: 0.45, pop: true, sparkle: { color } });
     }
     case "callout": {
       const text = (a.text ?? "").trim();
@@ -2456,7 +2653,8 @@ function buildAnnotation(a: Action, target: Ref, occ: Occupancy, warnings: strin
       const color = colorOf(a.color, "purple");
       const [tcx, tcy] = center(T);
       const tc = { col: clampInt((tcx - GRID.x) / CELL_W, 0, GRID.cols - 1), row: clampInt((tcy - GRID.y) / CELL_H, 0, GRID.rows - 1) };
-      const slot = occ.nearest(3, 1, tc.col + 1, tc.row - 1) ?? occ.nearest(2, 1, tc.col, tc.row);
+      const clear = (c: Cell) => taken(inset(cellRect(c), 14), others) < 0.1;
+      const slot = occ.nearest(3, 1, tc.col + 1, tc.row - 1, clear) ?? occ.nearest(2, 1, tc.col, tc.row, clear) ?? occ.nearest(3, 1, tc.col + 1, tc.row - 1) ?? occ.nearest(2, 1, tc.col, tc.row);
       let box: Rect;
       if (slot) {
         occ.mark(slot);

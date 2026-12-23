@@ -84,7 +84,7 @@ export const pathfinding: Sim = (s) => {
           </g>
         );
       })}
-      <Label x={x0} y={44} size={29} color={found ? c.orange : c.blue}>
+      <Label x={x0} y={44} size={29} color={found ? c.orange : c.blue} room={size * COLS - 214}>
         {time < 0.6 ? "From the green dot to the flag" : found ? `Shortest way: ${far} steps` : "Look one step further in every direction…"}
       </Label>
       <Label x={x0 + size * COLS} y={44} size={26} color={c.ink} anchor="end" opacity={0.75}>
@@ -219,10 +219,12 @@ export const hashTable: Sim = (s) => {
       </Label>
     </g>
   );
+  // Two names have to fit side by side in a drawer.
+  const fits = Math.min(1, (bw - 52) / 188);
   const seat = (i: number): Pt => {
     const k = hashOf(keys[i]);
     const nth = keys.slice(0, i).filter((o) => hashOf(o) === k).length;
-    return [bx + 92 + nth * 94, box(k)[1] + bh / 2];
+    return [bx + 45 + (nth + 0.5) * 94 * fits, box(k)[1] + bh / 2];
   };
   const travel = (from: Pt, to: Pt): { x: number; y: number; k: number } => {
     if (u < 0.34) {
@@ -230,7 +232,7 @@ export const hashTable: Sim = (s) => {
       return { x: lerp(from[0], machine[0] - 40, k), y: lerp(from[1], machine[1], k), k: 1 - 0.4 * smooth((k - 0.7) / 0.3) };
     }
     const k = smooth((u - 0.62) / 0.38);
-    return { x: lerp(machine[0] + 40, to[0], k), y: lerp(machine[1], to[1], k), k: 0.6 + 0.4 * smooth(k / 0.4) };
+    return { x: lerp(machine[0] + 40, to[0], k), y: lerp(machine[1], to[1], k), k: lerp(0.6 + 0.4 * smooth(k / 0.4), fits, smooth((k - 0.4) / 0.6)) };
   };
   const turn = t * (inside ? 260 : 24);
   const gear = (x: number, y: number, r: number, dir: number) => (
@@ -284,7 +286,7 @@ export const hashTable: Sim = (s) => {
         if (begun < 0) return <g key={key}>{card(...start, key, c.blue)}</g>;
         if (begun >= each) {
           const hit = looking && key === wanted && u > 0.94;
-          return <g key={key}>{card(...seat(i), key, hit ? c.green : c.blue, hit ? 1.1 + 0.04 * Math.sin(t * 7) : 1)}</g>;
+          return <g key={key}>{card(...seat(i), key, hit ? c.green : c.blue, fits * (hit ? 1.1 + 0.04 * Math.sin(t * 7) : 1))}</g>;
         }
         if (inside) return null;
         const p = travel(start, seat(i));
@@ -303,7 +305,7 @@ export const hashTable: Sim = (s) => {
           </>
         );
       })()}
-      <Label x={W * 0.33} y={H - 20} size={25} color={looking && u > 0.94 ? c.green : c.ink} anchor="middle" opacity={0.9}>
+      <Label x={W * 0.33} y={H - 20} size={25} color={looking && u > 0.94 ? c.green : c.ink} anchor="middle" opacity={0.9} room={W * 0.66 - 24}>
         {looking ? (u > 0.94 ? "found at once: no searching" : "the same sum gives the same box") : "a small sum turns each name into a box number"}
       </Label>
     </>
@@ -496,10 +498,10 @@ export const stackPile: Sim = (s) => {
         const out = clamp01((clock - p.off) / 0.75);
         // It drops, lands with a bounce, and later lifts away to the side.
         const drop = into < 0.6 ? (into / 0.6) ** 2 : 1 - 0.07 * Math.sin(((into - 0.6) / 0.4) * Math.PI);
-        const y = lerp(-40, rest, drop) - smooth(out * 1.7) * (rest - 74);
+        const y = lerp(34, rest, drop) - smooth(out * 1.7) * (rest - 84);
         const x = cx + easeOutCubic(clamp01((out - 0.5) / 0.5)) * W * 0.26;
         return (
-          <g key={p.id} transform={`translate(${n(x)} ${n(y)})`} opacity={n(1 - smooth((out - 0.7) / 0.3))}>
+          <g key={p.id} transform={`translate(${n(x)} ${n(y)})`} opacity={n(Math.min(smooth(into / 0.22), 1 - smooth((out - 0.7) / 0.3)))}>
             <rect x={-w / 2} y={n(-h / 2 + 3)} width={w} height={h - 6} rx={12} fill={c.bg} />
             <rect x={-w / 2} y={n(-h / 2 + 3)} width={w} height={h - 6} rx={12} fill={colors[p.id % 5]} fillOpacity={0.3} stroke={colors[p.id % 5]} strokeWidth={4} />
             <Label x={0} y={10} size={29} color={c.ink} anchor="middle">

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { clamp01, smooth } from "@/lib/board/anim";
 import { effectiveSimTime, type ExploreOverrides } from "@/lib/board/explore";
 import type { Part } from "@/lib/board/layout";
+import { textWidth } from "@/lib/board/text";
 import { resolveThemeColor, type ThemePalette } from "@/lib/board/themes";
 
 /**
@@ -163,7 +164,24 @@ export function Cluster({ count, r, colors, edge }: { count: number; r: number; 
 }
 
 /** Words on the board. A halo keeps them readable over a drawing. */
-export function Label({ x, y, children, size = 26, color, anchor = "start", weight = 700, halo, opacity }: { x: number; y: number; children: ReactNode; size?: number; color: string; anchor?: "start" | "middle" | "end"; weight?: number; halo?: string; opacity?: number }) {
+interface LabelProps {
+  x: number;
+  y: number;
+  children: ReactNode;
+  size?: number;
+  color: string;
+  anchor?: "start" | "middle" | "end";
+  weight?: number;
+  halo?: string;
+  opacity?: number;
+  /** The most space it may take: on a narrow stage the words get smaller instead of leaving the frame. */
+  room?: number;
+}
+
+const wordsOf = (node: ReactNode): string => (Array.isArray(node) ? node.map(wordsOf).join("") : typeof node === "string" || typeof node === "number" ? String(node) : "");
+
+export function Label({ x, y, children, size: full = 26, color, anchor = "start", weight = 700, halo, opacity, room }: LabelProps) {
+  const size = room ? n(full * Math.min(1, Math.max(0.6, room / textWidth(wordsOf(children), full)))) : full;
   return (
     <text x={n(x)} y={n(y)} fontSize={size} fontWeight={weight} fill={color} textAnchor={anchor} className="board-text" opacity={opacity} stroke={halo} strokeWidth={halo ? size * 0.2 : undefined} strokeLinejoin="round" paintOrder={halo ? "stroke" : undefined}>
       {children}

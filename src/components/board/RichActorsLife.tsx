@@ -277,7 +277,7 @@ export function renderLifeActor(actor: string, { lp, t, dark }: Ctx) {
       // It keeps writing the same line, and starts over.
       const u = (t * 0.32) % 1;
       const w = smooth(clamp01(u / 0.8));
-      const at = (k: number) => [16 + 64 * k, 84 + Math.sin(k * 22) * 5];
+      const at = (k: number) => [10 + 40 * k, 86 + Math.sin(k * 16) * 5];
       const [x, y] = at(w);
       return (
         <g strokeLinecap="round" strokeLinejoin="round">
