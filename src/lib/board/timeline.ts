@@ -173,6 +173,11 @@ function wordsFor(narration: string, start: number, dur: number): Word[] {
 /* Compile                                                             */
 /* ------------------------------------------------------------------ */
 
+/** Motions after which their target is no longer there. */
+const VANISH = new Set<string>(["fade_out", "explode_apart", "morph"]);
+/** Kinds that join two things. */
+const LINKS = new Set(["arrow", "line", "stream", "beam"]);
+
 /** What a hand draws or writes, as opposed to pictures, simulations and effects, which just appear. */
 const BY_HAND = new Set([
   "title", "text", "note", "box", "circle", "sketch", "plot", "list-item", "flow-node", "cycle-node", "cycle-arrow", "timeline-axis", "timeline-event",
@@ -381,6 +386,18 @@ export function compileTimeline(
           dest.emphasis = [...(dest.emphasis ?? []), arrival];
           dest.ambient = true;
         }
+      }
+    }
+
+    // An arrow to something that vanishes (or turns into something else) goes with it.
+    for (const e of timed) {
+      if (!e.motion || !VANISH.has(e.motion.type)) continue;
+      const gone = new Set(e.motion.targets);
+      const at = e.start + e.dur + (e.motion.type === "explode_apart" ? EXPLODE_BURST_TIME : 0);
+      for (const link of timed) {
+        if (!LINKS.has(link.kind) || link.start >= at || !link.deps?.some((id) => gone.has(id))) continue;
+        link.motions = [...(link.motions ?? []), { type: "fade_out", targets: [link.id], start: at }];
+        link.ambient = true;
       }
     }
 

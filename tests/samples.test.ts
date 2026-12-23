@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { cameraAt } from "@/lib/board/camera";
 import { ICON_NAMES } from "@/lib/board/icons";
 import { layoutScene } from "@/lib/board/layout";
 import { ALGOS, SIMS } from "@/lib/board/sims";
@@ -47,5 +48,27 @@ describe.each(lessons)("ready-made lesson: $slug", (lesson) => {
       expect({ scene: s.id, late: Math.min(...drawn.map((e) => e.start)) - s.start > 2.2 }).toEqual({ scene: s.id, late: false });
       expect(drawn.some((e) => e.ambient || e.motion)).toBe(true);
     }
+  });
+
+  it("never rests the camera on half of something", () => {
+    const audio = new Map<string, AudioInfo>(scenes.flatMap((s) => s.segments).map((g) => [g.id, { ok: true, duration: estimateDuration(g.narration) }]));
+    const tl = compileTimeline(scenes.map((scene) => ({ scene })), audio, { complete: true });
+    let resting = 0;
+    let cut = 0;
+    for (const s of tl.scenes) {
+      for (let t = s.start; t < s.contentEnd; t += 0.1) {
+        const [v, next] = [cameraAt(s.camera, t), cameraAt(s.camera, t + 0.1)];
+        if (Math.abs(v.x - next.x) + Math.abs(v.w - next.w) > 3) continue; // on its way
+        resting++;
+        const half = s.elements.some((e) => {
+          if (e.kind === "title" || e.motion || e.transient || !e.parts.length || e.start + 0.2 > t || e.bbox.w < 40) return false;
+          const b = e.bbox;
+          const shown = (Math.max(0, Math.min(v.x + v.w, b.x + b.w) - Math.max(v.x, b.x)) * Math.max(0, Math.min(v.y + v.h, b.y + b.h) - Math.max(v.y, b.y))) / (b.w * b.h);
+          return shown > 0.03 && shown < 0.97;
+        });
+        if (half) cut++;
+      }
+    }
+    expect(cut / resting).toBeLessThan(0.01);
   });
 });

@@ -209,7 +209,10 @@ export function planCamera(elements: Focusable[], start: number, contentEnd: num
 
   beats.forEach((beat, i) => {
     // What must not be cut in half: the pieces of what's being drawn, and everything else as a whole.
-    const others = [...els.filter((e) => !e.actionId || e.actionId === beat.actionId), ...[...wholes].filter(([id]) => id !== beat.actionId).map(([, whole]) => whole)];
+    const others = [...els.filter((e) => !e.actionId || e.actionId === beat.actionId), ...[...wholes].filter(([id]) => id !== beat.actionId).map(([, whole]) => whole)]
+      .filter((o) => o.start <= beat.t0 + 1.2 && o.bbox.w >= 40 && o.bbox.h >= 24)
+      // Nothing should touch the edge of the picture either.
+      .map((o) => ({ start: o.start, bbox: { x: Math.max(0, o.bbox.x - 10), y: Math.max(0, o.bbox.y - 10), w: Math.min(BOARD_W, o.bbox.w + 20), h: Math.min(BOARD_H, o.bbox.h + 20) } }));
     // Something new is usually about what came just before it: keep that in the picture
     // too, as long as it's still a closer view than the whole board.
     let focusRect = beat.rect;
@@ -221,7 +224,6 @@ export function planCamera(elements: Focusable[], start: number, contentEnd: num
     // any visible labeled box, note, equation, or hero element in half, widen to keep it intact!
     let target = frame(focusRect);
     for (const other of others) {
-      if (other.start > beat.t0 + 1.2 || other.bbox.w < 130 || other.bbox.h < 64) continue;
       const area = other.bbox.w * other.bbox.h;
       const frac = overlapArea(target, other.bbox) / Math.max(1, area);
       if (frac > 0.14 && frac < 0.9) {
@@ -232,7 +234,6 @@ export function planCamera(elements: Focusable[], start: number, contentEnd: num
     // Second pass: push tiny edge-grazing slivers (0.5%..14%) cleanly off-frame via gentle pan or slight crop!
     const minW = BOARD_W / MAX_ZOOM;
     for (const other of others) {
-      if (other.start > beat.t0 + 1.2 || other.bbox.w < 100 || other.bbox.h < 60) continue;
       const area = other.bbox.w * other.bbox.h;
       const frac = overlapArea(target, other.bbox) / Math.max(1, area);
       if (frac > 0.005 && frac <= 0.14) {
@@ -268,7 +269,6 @@ export function planCamera(elements: Focusable[], start: number, contentEnd: num
     }
     // What couldn't be kept out of the picture cleanly is taken in whole.
     for (const other of others) {
-      if (other.start > beat.t0 + 1.2 || other.bbox.w < 100 || other.bbox.h < 60) continue;
       const frac = overlapArea(target, other.bbox) / Math.max(1, other.bbox.w * other.bbox.h);
       if (frac > 0.012 && frac < 0.9) {
         focusRect = unite(focusRect, other.bbox);
