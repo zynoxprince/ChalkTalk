@@ -7,6 +7,8 @@ import { exportStudyNotesMd } from "@/lib/client/exportBoard";
 import type { SessionState } from "@/lib/client/session";
 import type { Timeline } from "@/lib/board/timeline";
 import { segmentAt } from "@/lib/board/state";
+import type { LessonPlayer } from "@/lib/player/player";
+import { usePlayhead } from "@/lib/player/usePlayback";
 import { QuizCard } from "./QuizCard";
 
 export type PanelTab = "chapters" | "ask" | "transcript" | "quiz";
@@ -24,7 +26,7 @@ interface SidePanelProps {
   session: SessionState;
   messages: ChatMessage[];
   timeline: Timeline | null;
-  time: number;
+  player: LessonPlayer;
   pointedAt: { id: string; label: string | null } | null;
   busy: boolean;
   tab: PanelTab;
@@ -119,7 +121,7 @@ export function SidePanel(p: SidePanelProps) {
 
       {/* Tab content */}
       {p.tab === "transcript" ? (
-        <TranscriptTab session={p.session} timeline={p.timeline} time={p.time} onSeek={p.onSeek} />
+        <TranscriptTab session={p.session} timeline={p.timeline} player={p.player} onSeek={p.onSeek} />
       ) : p.tab === "quiz" && hasQuiz ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
           <QuizCard quiz={p.session.quiz} chapterTitles={p.session.chapters.map((c) => c.title)} onRewatch={p.onRewatch} onCorrect={p.onQuizCorrect} />
@@ -355,6 +357,7 @@ function TutorAvatar() {
 function LessonOverviewCard(p: PanelData) {
   const s = p.session;
   const tl = p.timeline;
+  const activeId = usePlayhead(p.player, (t) => tl?.scenes.find((x) => t >= x.start && t < x.end)?.id ?? null);
   const generating = s.source === "live" && (s.scenes.some((x) => x.status === "pending" || x.status === "streaming") || s.voice.ready < s.voice.total);
   return (
     <div className="rounded-2xl bg-paper p-3.5">
@@ -368,7 +371,7 @@ function LessonOverviewCard(p: PanelData) {
       <ol className="mt-2.5 flex flex-col gap-0.5">
         {s.scenes.map((sc, i) => {
           const ts = tl?.scenes.find((x) => x.id === sc.scene.id);
-          const active = ts && p.time >= ts.start && p.time < ts.end;
+          const active = !!ts && ts.id === activeId;
           const label = sc.scene.kind === "intro" ? "Introduction" : sc.scene.kind === "recap" ? "Recap" : sc.scene.title;
 
           // Failed chapter: render as a flex row with a REAL sibling retry button (never nested inside a disabled button!).
@@ -475,11 +478,10 @@ function SuggestionsBlock({ suggestions, onNewLesson, className = "" }: { sugges
   );
 }
 
-function TranscriptTab({ session, timeline, time, onSeek }: { session: SessionState; timeline: Timeline | null; time: number; onSeek: (t: number) => void }) {
+function TranscriptTab({ session, timeline, player, onSeek }: { session: SessionState; timeline: Timeline | null; player: LessonPlayer; onSeek: (t: number) => void }) {
   const [downloaded, setDownloaded] = useState(false);
-  const current = timeline ? segmentAt(timeline, time) : null;
+  const currentId = usePlayhead(player, (t) => (timeline && segmentAt(timeline, t)?.id) ?? null);
   const activeRef = useRef<HTMLButtonElement>(null);
-  const currentId = current?.id;
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [currentId]);

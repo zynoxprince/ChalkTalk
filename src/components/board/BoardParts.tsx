@@ -1,13 +1,14 @@
 "use client";
 
 import { createElement, memo } from "react";
-import { bumpScale, clamp01, easeInOutCubic, easeOutBack, easeOutCubic, formatNumber, noteTilt, popScale, springOut } from "@/lib/board/anim";
+import { bumpScale, clamp01, easeInOutCubic, easeOutCubic, formatNumber, smooth, springOut } from "@/lib/board/anim";
 import { BOARD_H, BOARD_W } from "@/lib/board/constants";
 import { effectiveSimTime, type ExploreOverrides } from "@/lib/board/explore";
 import type { IconNode } from "@/lib/board/icons";
 import type { Part } from "@/lib/board/layout";
 import type { MotionEffect, MotionFrame } from "@/lib/board/motion";
-import { pointAlong } from "@/lib/board/state";
+import { lengthOf, pointAlong } from "@/lib/board/path";
+import { linesWritten } from "@/lib/board/pen";
 import { textWidth } from "@/lib/board/text";
 import { BOARD_THEMES, resolveThemeColor, type ThemePalette } from "@/lib/board/themes";
 import type { TimedElement } from "@/lib/board/timeline";
@@ -21,10 +22,32 @@ function local(part: Part, p: number) {
   return clamp01((p - part.a) / (part.b - part.a));
 }
 
-/** Staggered glowing packets run along each finished arrow/cycle continuously. */
-const PACKET_EVERY = 2.4;
-const PACKET_TRAVEL = 1.0;
-const PACKET = 0.07;
+/** A dashed line's dash and gap. */
+const DASH = [10, 8] as const;
+
+/**
+ * The dash attributes that show a stroke drawn up to `lp`. The dash pattern
+ * starts over on each pass, so with `pathLength` set to the number of laps
+ * they all advance together, level with the pen.
+ */
+function revealed(part: Extract<Part, { type: "stroke" }>, lp: number) {
+  if (part.dashed) {
+    const line = part.pen ?? part.trail;
+    if (lp >= 1 || !line) return { strokeDasharray: DASH.join(" ") };
+    // As many whole dashes as fit so far, then nothing.
+    const shown = lengthOf(line) * lp;
+    const n = Math.floor(shown / (DASH[0] + DASH[1]));
+    const rest = Math.min(DASH[0], shown - n * (DASH[0] + DASH[1]));
+    return { strokeDasharray: `${`${DASH[0]} ${DASH[1]} `.repeat(n)}${rest.toFixed(1)} 99999` };
+  }
+  if (lp >= 1) return undefined;
+  return { pathLength: (part.laps ?? 1).toFixed(4), strokeDasharray: "1.005 9", strokeDashoffset: (1.005 * (1 - lp)).toFixed(4) };
+}
+
+/** Beads run along finished arrows at this speed (board units per second), with a pause between them. */
+const BEAD_SPEED = 360;
+const BEAD_PAUSE = 1.1;
+const BEAD_TAIL = 84;
 
 /** Plot curve tracer timing. */
 const TRACER_EVERY = 3.4;
@@ -142,7 +165,6 @@ function PartView({
   switch (part.type) {
     case "stroke": {
       const color = tc(part.color);
-      const dash = part.dashed && done ? "10 8" : done ? undefined : "1 1";
       const blendMode = part.blend ? (palette.dark ? "screen" : "multiply") : undefined;
       const opacity = part.blend && palette.dark ? (part.opacity ?? 0.55) * 0.65 : part.opacity;
       return (
@@ -154,9 +176,7 @@ function PartView({
           strokeLinecap="round"
           strokeLinejoin="round"
           opacity={opacity}
-          pathLength={done ? undefined : 1}
-          strokeDasharray={dash}
-          strokeDashoffset={done ? undefined : 1 - lp}
+          {...revealed(part, lp)}
           style={blendMode ? { mixBlendMode: blendMode } : undefined}
         />
       );
@@ -164,26 +184,30 @@ function PartView({
     case "fill": {
       const color = tc(part.color);
       const op = part.opacity ?? 1;
-      if (!part.origin) return <path d={part.d} fill={color} stroke="none" opacity={op * lp} />;
+      if (!part.origin) return <path d={part.d} fill={color} fillRule={part.hollow ? "evenodd" : undefined} stroke="none" opacity={op * lp} />;
       const [ox, oy] = part.origin;
       const s = done ? 1 : 0.5 + 0.5 * springOut(lp);
       return <path d={part.d} fill={color} stroke="none" opacity={op} transform={s === 1 ? undefined : `translate(${ox} ${oy}) scale(${s}) translate(${-ox} ${-oy})`} />;
     }
     case "text": {
-      const n = part.lines.length;
       const lh = part.size * part.lineHeight;
       const color = tc(part.color);
+      const written = done ? null : linesWritten(part, lp);
       const halo = part.halo ? tc(part.halo) : undefined;
-      const rise = !done && !still ? (1 - easeOutCubic(clamp01(lp * 2.6))) * 9 : 0;
       return (
-        <g transform={rise > 0.2 ? `translate(0 ${rise.toFixed(1)})` : undefined}>
-          {!done && (
+        <g>
+          {written && (
             <clipPath id={clipId}>
-              {part.lines.map((_, i) => {
+              {written.map((f, i) => {
+                if (f <= 0) return null;
+                // Ink appears up to the pen, along a line that slants the way the letters do.
                 const w = part.widths[i] ?? 0;
-                const x0 = part.anchor === "middle" ? part.x - w / 2 : part.x;
-                const f = clamp01(lp * n - i);
-                return <rect key={i} x={x0 - 8} y={part.y + i * lh - part.size * 1.05} width={(w + 20) * f} height={lh + part.size * 0.35} />;
+                const x0 = (part.anchor === "middle" ? part.x - w / 2 : part.x) - 10;
+                const x1 = x0 + 10 + (w + 14) * f;
+                const top = part.y + i * lh - part.size * 1.05;
+                const bottom = top + lh + part.size * 0.35;
+                const slant = part.size * 0.14;
+                return <polygon key={i} points={`${x0.toFixed(1)},${top.toFixed(1)} ${(x1 + slant).toFixed(1)},${top.toFixed(1)} ${(x1 - slant).toFixed(1)},${bottom.toFixed(1)} ${x0.toFixed(1)},${bottom.toFixed(1)}`} />;
               })}
             </clipPath>
           )}
@@ -779,26 +803,27 @@ function PartView({
       );
     }
     case "flow": {
-      // Staggered glowing packets keep streaming along finished arrows/cycles so flow feels genuinely alive.
+      // A comet runs along the line now and then, so you can see which way things go.
       if (!done || age <= 0 || still) return null;
       const color = tc(part.color);
+      const length = lengthOf(part.trail);
+      const travel = Math.min(2.4, Math.max(0.75, length / BEAD_SPEED));
+      const every = travel + BEAD_PAUSE;
+      const u = (age % every) / travel;
+      if (u >= 1) return null;
+      const tail = Math.min(0.45, BEAD_TAIL / length);
+      const [x, y] = pointAlong(part.trail, u);
+      const streak = (share: number, width: number, opacity: number) => (
+        <path d={part.d} pathLength={1} fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" opacity={opacity} strokeDasharray={`${(tail * share).toFixed(4)} 9`} strokeDashoffset={(tail * share - u).toFixed(4)} />
+      );
       return (
-        <g fill="none" strokeLinecap="round">
-          {[0, PACKET_EVERY * 0.48].map((delay, idx) => {
-            const t = age - delay;
-            if (t <= 0) return null;
-            const phase = (t % PACKET_EVERY) / PACKET_TRAVEL;
-            if (phase >= 1) return null;
-            const offset = PACKET - easeInOutCubic(phase) * (1 + PACKET * 2);
-            const fade = Math.min(1, t / 0.45, phase * 8, (1 - phase) * 6);
-            return (
-              <g key={idx} opacity={fade}>
-                <path d={part.d} pathLength={1} stroke={color} strokeWidth={24} opacity={palette.dark ? 0.24 : 0.16} strokeDasharray={`${PACKET * 1.7} 3`} strokeDashoffset={offset + PACKET * 0.3} />
-                <path d={part.d} pathLength={1} stroke={color} strokeWidth={10.5} opacity={0.95} strokeDasharray={`${PACKET} 3`} strokeDashoffset={offset} />
-                <path d={part.d} pathLength={1} stroke="#ffffff" strokeWidth={3.8} opacity={0.9} strokeDasharray={`${PACKET * 0.48} 3`} strokeDashoffset={offset - PACKET * 0.2} />
-              </g>
-            );
-          })}
+        <g opacity={Math.min(1, u * 7, (1 - u) * 5).toFixed(3)}>
+          {streak(1, 4, 0.3)}
+          {streak(0.6, 6.5, 0.4)}
+          {streak(0.28, 9, 0.6)}
+          <circle cx={x.toFixed(1)} cy={y.toFixed(1)} r={15} fill={color} opacity={palette.dark ? 0.26 : 0.16} />
+          <circle cx={x.toFixed(1)} cy={y.toFixed(1)} r={6.6} fill={color} />
+          <circle cx={x.toFixed(1)} cy={y.toFixed(1)} r={2.7} fill="#fff" />
         </g>
       );
     }
@@ -970,7 +995,7 @@ function PartView({
     }
     case "bar": {
       // Grows up from the axis with elastic overshoot; the value counts up on top.
-      const g = done ? 1 : Math.max(0, easeOutBack(clamp01(lp / 0.8)));
+      const g = done ? 1 : springOut(clamp01(lp / 0.9));
       const hh = part.h * Math.min(1.06, g);
       const top = part.base - hh;
       const k = clamp01(lp / 0.85);
@@ -1578,6 +1603,23 @@ function Token({ x, y, color, wash, icon, label }: { x: number; y: number; color
   );
 }
 
+/**
+ * How an element arrives. What the pen draws just gets drawn; a simulation or a
+ * picture unfolds as it's put up; a sticky note is slapped on.
+ */
+function entrance(el: TimedElement, since: number): { dy: number; scale: number; tilt: number; opacity: number } {
+  if (el.noteTilt) {
+    const k = springOut(since / 0.55);
+    return { dy: -16 * (1 - k), scale: 1.2 - 0.2 * k, tilt: -7 + 6.2 * k, opacity: smooth(since / 0.13) };
+  }
+  if (el.slideIn) {
+    const k = springOut(since / 0.7);
+    return { dy: 26 * (1 - k), scale: 0.93 + 0.07 * k, tilt: 0, opacity: smooth(since / 0.24) };
+  }
+  if (el.pop) return { dy: 0, scale: 0.72 + 0.28 * springOut(since / 0.5), tilt: 0, opacity: 1 };
+  return { dy: 0, scale: 1, tilt: 0, opacity: 1 };
+}
+
 interface ElementViewProps {
   el: TimedElement;
   p: number;
@@ -1599,6 +1641,8 @@ interface ElementViewProps {
   palette?: ThemePalette;
   still?: boolean;
   explore?: ExploreOverrides;
+  /** Finished and out of the camera's view: it keeps its last look until it's back in view. */
+  asleep?: boolean;
   interactive: boolean;
   focused: boolean;
   onAsk?: (el: TimedElement) => void;
@@ -1651,17 +1695,7 @@ function ElementViewImpl({ el, p, bump, recoil, triumph, morphArrival = -1, age,
     el.parts.map(view)
   );
 
-  // Kinetic motion-graphics slide-in entrance (smooth upward spring glide over first 34% of draw).
-  let slideDy = 0;
-  let slideScale = 1;
-  let enterOpacity = 1;
-  if (el.slideIn && !still && p < 0.36) {
-    const u = clamp01(p / 0.36);
-    const sp = springOut(u);
-    slideDy = (1 - sp) * 24;
-    slideScale = 0.92 + 0.08 * sp;
-    enterOpacity = clamp01(u * 3.5);
-  }
+  const enter = still ? null : entrance(el, since);
 
   // Subtle living motion for finished hero icons and sequential flow/cycle nodes.
   let ambientDy = idle.dy;
@@ -1699,18 +1733,18 @@ function ElementViewImpl({ el, p, bump, recoil, triumph, morphArrival = -1, age,
   if (morphFlash > 0) triumphScale *= 1 + 0.09 * morphFlash;
 
   // Pop in as it appears; bump when something points at it; slight tilt settle for sticky notes.
-  const s = (el.pop ? popScale(p) : 1) * bumpScale(bump) * flowScale * slideScale * idle.scale * triumphScale;
-  const tilt = (el.noteTilt && !still ? noteTilt(p) : 0) + recoilTilt;
+  const s = (enter?.scale ?? 1) * bumpScale(bump) * flowScale * idle.scale * triumphScale;
+  const tilt = (enter?.tilt ?? 0) + recoilTilt;
   const cx = el.bbox.x + el.bbox.w / 2;
   const cy = el.bbox.y + el.bbox.h / 2;
   const totalDx = recoilDx;
-  const totalDy = ambientDy + slideDy;
+  const totalDy = ambientDy + (enter?.dy ?? 0);
   const innerParts: string[] = [];
   if (totalDx || totalDy) innerParts.push(`translate(${totalDx.toFixed(1)} ${totalDy.toFixed(1)})`);
   if (tilt) innerParts.push(`rotate(${tilt.toFixed(2)} ${cx.toFixed(1)} ${cy.toFixed(1)})`);
   if (Math.abs(s - 1) > 1e-4) innerParts.push(`translate(${cx} ${cy}) scale(${s.toFixed(4)}) translate(${-cx} ${-cy})`);
   const transform = innerParts.length ? innerParts.join(" ") : undefined;
-  const groupOpacity = enterOpacity * recoilOpacity * (motion?.opacity ?? 1);
+  const groupOpacity = (enter?.opacity ?? 1) * recoilOpacity * (motion?.opacity ?? 1);
 
   const sparklePhase = el.sparkle && !still && age > -0.22 && age < 0.55 ? clamp01((age + 0.22) / 0.77) : 0;
   const sparkleColor = el.sparkle ? resolveThemeColor(el.sparkle.color, palette) ?? el.sparkle.color : "";
@@ -1723,41 +1757,22 @@ function ElementViewImpl({ el, p, bump, recoil, triumph, morphArrival = -1, age,
     return effectsNode;
   }
 
-  const cardShadow = (el.kind === "box" || el.kind === "equation" || el.kind === "flow-node" || el.kind === "cycle-node" || el.kind === "note") && el.bbox.w >= 80 && el.bbox.h >= 40;
   const isNoteCard = el.kind === "note" && el.bbox.w >= 80 && el.bbox.h >= 50;
-  const isGlassCard = (el.kind === "box" || el.kind === "equation" || el.kind === "flow-node") && el.bbox.w >= 90 && el.bbox.h >= 46;
   const sheenPhase = el.kind === "equation" && !still && p >= 1 && age > 0 ? (age % 4.6) / 1.15 : -1;
   const sheenClipId = `sh-${uid}-${el.id}`.replace(/[^a-zA-Z0-9_-]/g, "_");
   const noteAccent = resolveThemeColor("#ea580c", palette) ?? "#f59e0b";
   const flowGlow = flowScale > 1.004 ? clamp01((flowScale - 1) / 0.042) : 0;
   const flowAccent = resolveThemeColor("#2563eb", palette) ?? "#38bdf8";
-  const heroNumAura = el.kind === "number" && !still && p >= 1 && age > 0 ? 0.5 + 0.5 * Math.sin(age * 2.6) : 0;
 
   const content = (
     <g opacity={groupOpacity < 0.999 ? groupOpacity.toFixed(3) : undefined}>
-      {cardShadow && (
-        <rect
-          x={el.bbox.x + 5}
-          y={el.bbox.y + 7}
-          width={el.bbox.w}
-          height={el.bbox.h}
-          rx={12}
-          fill="#000000"
-          opacity={(palette.dark ? 0.3 : 0.06) * clamp01(p * 3)}
-          style={{ pointerEvents: "none" }}
-        />
-      )}
       {triumphFlash > 0 && (
-        <rect
-          x={el.bbox.x - 10}
-          y={el.bbox.y - 10}
-          width={el.bbox.w + 20}
-          height={el.bbox.h + 20}
-          rx={18}
-          fill={greenFlash}
-          opacity={0.18 * triumphFlash}
-          style={{ pointerEvents: "none" }}
-        />
+        <g style={{ pointerEvents: "none" }} fill={greenFlash} stroke={greenFlash} opacity={triumphFlash.toFixed(3)}>
+          {[0, 1].map((ring) => {
+            const out = 8 + ring * 9 + 16 * (triumph / 0.75);
+            return <rect key={ring} x={el.bbox.x - out} y={el.bbox.y - out} width={el.bbox.w + out * 2} height={el.bbox.h + out * 2} rx={14 + out * 0.6} fillOpacity={ring ? 0 : 0.07} strokeWidth={ring ? 2 : 3.5} strokeOpacity={ring ? 0.25 : 0.55} />;
+          })}
+        </g>
       )}
       {morphFlash > 0 && (
         <ellipse
@@ -1773,30 +1788,16 @@ function ElementViewImpl({ el, p, bump, recoil, triumph, morphArrival = -1, age,
       {/* Living sequential wave halo sweeping step-by-step around cycles, flowcharts & timelines */}
       {flowGlow > 0.05 && (
         <rect
-          x={el.bbox.x - 5}
-          y={el.bbox.y - 5}
-          width={el.bbox.w + 10}
-          height={el.bbox.h + 10}
-          rx={16}
+          x={el.bbox.x - 6}
+          y={el.bbox.y - 6}
+          width={el.bbox.w + 12}
+          height={el.bbox.h + 12}
+          rx={el.kind === "cycle-node" ? el.bbox.w / 2 + 6 : 8}
+          ry={el.kind === "cycle-node" ? el.bbox.h / 2 + 6 : 8}
           fill="none"
           stroke={flowAccent}
           strokeWidth={(2.2 + flowGlow * 2.5).toFixed(1)}
           opacity={(palette.dark ? 0.65 : 0.48) * flowGlow}
-          style={{ pointerEvents: "none" }}
-        />
-      )}
-      {/* Subtle breathing sunburst aura behind finished Hero Number statistics */}
-      {heroNumAura > 0 && (
-        <ellipse
-          cx={cx}
-          cy={cy}
-          rx={(el.bbox.w * (0.48 + 0.06 * heroNumAura)).toFixed(1)}
-          ry={(el.bbox.h * (0.46 + 0.06 * heroNumAura)).toFixed(1)}
-          fill="none"
-          stroke={sparkleColor || flowAccent}
-          strokeWidth={2.4}
-          strokeDasharray="10 10"
-          opacity={(palette.dark ? 0.24 : 0.16) * (0.45 + 0.55 * heroNumAura)}
           style={{ pointerEvents: "none" }}
         />
       )}
@@ -1814,20 +1815,6 @@ function ElementViewImpl({ el, p, bump, recoil, triumph, morphArrival = -1, age,
             opacity={palette.dark ? 0.35 : 0.24}
           />
         </g>
-      )}
-      {/* Crisp specular top rim highlight on studio cards & equations */}
-      {isGlassCard && p >= 0.65 && (
-        <line
-          x1={el.bbox.x + 22}
-          y1={el.bbox.y + 13}
-          x2={el.bbox.x + el.bbox.w - 22}
-          y2={el.bbox.y + 13}
-          stroke="#ffffff"
-          strokeWidth={2.2}
-          strokeLinecap="round"
-          opacity={(palette.dark ? 0.16 : 0.52) * clamp01((p - 0.65) * 3)}
-          style={{ pointerEvents: "none" }}
-        />
       )}
       {/* Periodic luminous diagonal glass sheen sweeping across finished equation hero cards */}
       {sheenPhase >= 0 && sheenPhase <= 1 && (
@@ -1896,6 +1883,8 @@ function ElementViewImpl({ el, p, bump, recoil, triumph, morphArrival = -1, age,
 export const ElementView = memo(
   ElementViewImpl,
   (a, b) =>
+    (a.asleep && b.asleep && a.el === b.el && a.palette === b.palette && a.interactive === b.interactive) ||
+    (a.asleep === b.asleep &&
     a.el === b.el &&
     a.p === b.p &&
     a.bump === b.bump &&
@@ -1914,62 +1903,5 @@ export const ElementView = memo(
     ((!a.el.ambient && a.el.kind !== "equation" && a.el.kind !== "number" && !(a.el.sparkle && a.age < 0.6)) || a.since === b.since) &&
     a.interactive === b.interactive &&
     a.focused === b.focused &&
-    a.onAsk === b.onAsk,
+    a.onAsk === b.onAsk),
 );
-
-export function Pen({ x, y, color = "#6366f1", tilt = 32, opacity = 1, dark = false }: { x: number; y: number; color?: string; tilt?: number; opacity?: number; dark?: boolean }) {
-  return (
-    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} opacity={opacity} style={{ pointerEvents: "none" }} aria-hidden>
-      {/* Soft contact ink ring right at the nib */}
-      <circle r={11} fill={color} opacity={0.18} />
-      <circle r={4.5} fill={color} opacity={0.55} />
-      <g transform={`rotate(${tilt.toFixed(1)})`}>
-        <g opacity={dark ? 0.35 : 0.14} transform="translate(10 8)">
-          <rect x={-9} y={-98} width={18} height={84} rx={6} fill="#000" />
-        </g>
-        {/* Tip colored with the active ink */}
-        <polygon points="0,0 -5,-12 5,-12" fill={color} />
-        <polygon points="-5,-12 -8,-20 8,-20 5,-12" fill={dark ? "#cbd5e1" : "#334155"} />
-        {/* Barrel */}
-        <rect x={-9} y={-88} width={18} height={69} rx={5} fill={dark ? "#e2e8f0" : "#475569"} />
-        {/* Color band + cap */}
-        <rect x={-9} y={-102} width={18} height={18} rx={6} fill={color} />
-        <rect x={-9} y={-32} width={18} height={6} fill={color} opacity={0.9} />
-        <rect x={-3} y={-82} width={4} height={46} rx={2} fill="#ffffff" opacity={dark ? 0.55 : 0.26} />
-      </g>
-    </g>
-  );
-}
-
-/** Sleek theme-aware cinema transition between boards (luminous light-curtain on Studio, chalk sweep on Chalk, crisp card-wipe on Paper). */
-export function Eraser({ progress, width, height, color, dark = false }: { progress: number; width: number; height: number; color: string; dark?: boolean }) {
-  const ease = easeInOutCubic(progress);
-  const slant = 210;
-  const x = ease * (width + slant + 160) - 80;
-  const poly = `0,0 ${Math.max(0, x + slant).toFixed(1)},0 ${Math.max(0, x - slant * 0.45).toFixed(1)},${height} 0,${height}`;
-  const accent = dark ? "#38bdf8" : "#6366f1";
-  const warm = dark ? "#fbbf24" : "#f97316";
-  const edgeOpacity = Math.sin(Math.PI * progress);
-  return (
-    <g style={{ pointerEvents: "none" }} aria-hidden>
-      <polygon points={poly} fill={color} />
-      {/* Multi-layered luminous cinema light-curtain edge */}
-      <line x1={x + slant} y1={0} x2={x - slant * 0.45} y2={height} stroke={accent} strokeWidth={dark ? 36 : 26} opacity={(dark ? 0.28 : 0.16) * edgeOpacity} />
-      <line x1={x + slant} y1={0} x2={x - slant * 0.45} y2={height} stroke={dark ? "#f8fafc" : accent} strokeWidth={dark ? 5 : 4} opacity={(dark ? 0.72 : 0.5) * edgeOpacity} />
-      <line x1={x + slant - 28} y1={0} x2={x - slant * 0.45 - 28} y2={height} stroke={warm} strokeWidth={2.5} opacity={0.45 * edgeOpacity} />
-      {/* Shimmering particles trailing the diagonal cinema curtain */}
-      {progress > 0.04 && progress < 0.96 && (
-        <g>
-          {[0, 1, 2, 3, 4, 5, 6].map((i) => {
-            const frac = (i + 0.5) / 7;
-            const py = frac * height;
-            const edgeX = x + slant * (1 - 1.45 * frac);
-            const lag = 18 + (i % 3) * 24 + Math.sin(progress * 16 + i * 2) * 14;
-            const r = 4 + (i % 3) * 2.5;
-            return <circle key={i} cx={(edgeX - lag).toFixed(1)} cy={py.toFixed(1)} r={r} fill={i % 2 === 0 ? accent : warm} opacity={0.55 * edgeOpacity} />;
-          })}
-        </g>
-      )}
-    </g>
-  );
-}

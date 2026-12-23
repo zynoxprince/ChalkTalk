@@ -43,6 +43,9 @@ a {
 .board-text {
   font-family: var(--font-hand), "Segoe Print", "Comic Sans MS", cursive;
   letter-spacing: 0.01em;
+  /* Letters scale with the board as shapes. Otherwise the browser picks new font sizes and lays the
+     text out again on every frame of a zoom, which costs time and makes words shimmer. */
+  text-rendering: geometricPrecision;
 }
 
 /* Clickable things on the board: a soft outline on hover / focus. */
@@ -68,6 +71,23 @@ a {
 /* Hand-drawn underline used in headings. */
 .marker-underline {
   background-image: linear-gradient(transparent 62%, rgb(250 204 21 / 0.55) 62%, rgb(250 204 21 / 0.55) 92%, transparent 92%);
+}
+
+/* Captions: a new line eases in, and the marker under the current word never changes the word's width. */
+@keyframes ct-line-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+.caption-line {
+  animation: ct-line-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.caption-word {
+  border-radius: 4px;
+  transition: color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+.caption-word.is-now {
+  background-color: rgb(250 204 21 / 0.45);
+  box-shadow: 0 0 0 3px rgb(250 204 21 / 0.45);
 }
 
 /* Safe-area utility for notched phones & iOS home indicator */
@@ -133,6 +153,7 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .animate-float,
   .animate-tap-feedback,
+  .caption-line,
   .board-el:hover .board-el-hit,
   .board-el:focus-visible .board-el-hit,
   .board-el.is-focused .board-el-hit { animation: none; }

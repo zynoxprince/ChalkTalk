@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
-import { PLAYBACK_RATES, type PlayerState } from "@/lib/player/player";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { PLAYBACK_RATES, type LessonPlayer, type PlayerState } from "@/lib/player/player";
+import { usePlayhead } from "@/lib/player/usePlayback";
 import type { BoardTheme } from "@/lib/board/themes";
 import { Icon } from "@/components/ui/Icon";
 
@@ -17,8 +18,9 @@ export const fmt = (s: number) => {
 };
 
 interface ControlsProps {
+  /** Whose playhead to follow. */
+  player: LessonPlayer;
   state: PlayerState;
-  time: number;
   duration: number;
   readyUntil: number;
   complete: boolean;
@@ -51,8 +53,8 @@ export function nextRate(current: number): number {
 }
 
 export function Controls({
+  player,
   state,
-  time,
   duration,
   readyUntil,
   complete,
@@ -78,6 +80,7 @@ export function Controls({
   disabled,
 }: ControlsProps) {
   const playing = state === "playing" || state === "buffering";
+  const seconds = usePlayhead(player, Math.floor);
   const btnTone = darkSurface
     ? "text-white/80 hover:bg-white/15 hover:text-white"
     : "text-ink/70 hover:bg-black/5 hover:text-ink";
@@ -90,7 +93,7 @@ export function Controls({
     <div className="flex flex-col gap-1">
       {/* Row 1: Full-width chaptered seek bar — huge thumb-friendly scrub area on phones AND desktop! */}
       <SeekBar
-        time={time}
+        player={player}
         duration={duration}
         readyUntil={readyUntil}
         complete={complete}
@@ -125,7 +128,7 @@ export function Controls({
 
           <button
             type="button"
-            onClick={() => onSeek(Math.max(0, time - 5))}
+            onClick={() => onSeek(Math.max(0, player.time() - 5))}
             disabled={disabled}
             aria-label="Rewind 5 seconds (Left arrow)"
             title="Back 5s (←)"
@@ -136,7 +139,7 @@ export function Controls({
 
           <button
             type="button"
-            onClick={() => onSeek(Math.min(duration, time + 5))}
+            onClick={() => onSeek(Math.min(duration, player.time() + 5))}
             disabled={disabled}
             aria-label="Skip forward 5 seconds (Right arrow)"
             title="Forward 5s (→)"
@@ -157,7 +160,7 @@ export function Controls({
           </button>
 
           <span className={`ml-0.5 shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums max-[380px]:text-[10px] sm:ml-1 sm:text-xs ${mutedText}`}>
-            {fmt(time)}
+            {fmt(seconds)}
             <span className="opacity-45 sm:mx-1">/</span>
             {complete ? fmt(duration) : `~${fmt(duration)}`}
           </span>
@@ -259,7 +262,7 @@ export function Controls({
 }
 
 function SeekBar({
-  time,
+  player,
   duration,
   readyUntil,
   complete,
@@ -268,7 +271,7 @@ function SeekBar({
   onSeek,
   disabled,
 }: {
-  time: number;
+  player: LessonPlayer;
   duration: number;
   readyUntil: number;
   complete: boolean;
@@ -278,9 +281,23 @@ function SeekBar({
   disabled?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const played = useRef<HTMLDivElement>(null);
+  const knob = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const pct = (v: number) => (duration > 0 ? Math.min(100, Math.max(0, (v / duration) * 100)) : 0);
+  const time = usePlayhead(player, Math.round);
+
+  // The playhead moves every frame, so it's moved directly, with transforms: no React work and no page layout.
+  useLayoutEffect(() => {
+    const paint = () => {
+      const f = duration > 0 ? Math.min(1, Math.max(0, player.getSnapshot().time / duration)) : 0;
+      if (played.current) played.current.style.transform = `scaleX(${f.toFixed(5)})`;
+      if (knob.current) knob.current.style.transform = `translateX(${(f * 100).toFixed(3)}%)`;
+    };
+    paint();
+    return player.subscribe(paint);
+  }, [player, duration]);
 
   const timeAt = useCallback(
     (clientX: number) => {
@@ -310,7 +327,7 @@ function SeekBar({
         aria-label="Seek"
         aria-valuemin={0}
         aria-valuemax={Math.round(duration)}
-        aria-valuenow={Math.round(time)}
+        aria-valuenow={time}
         aria-valuetext={`${fmt(time)} of ${fmt(duration)}${current ? `, ${current.title}` : ""}`}
         aria-disabled={disabled}
         className="group relative h-8 w-full cursor-pointer touch-none select-none outline-none"
@@ -341,8 +358,8 @@ function SeekBar({
         onKeyDown={(e) => {
           if (disabled) return;
           const step = e.shiftKey ? 15 : 5;
-          if (e.key === "ArrowRight") onSeek(time + step);
-          else if (e.key === "ArrowLeft") onSeek(time - step);
+          if (e.key === "ArrowRight") onSeek(player.time() + step);
+          else if (e.key === "ArrowLeft") onSeek(player.time() - step);
           else if (e.key === "Home") onSeek(0);
           else if (e.key === "End") onSeek(duration);
           else return;
@@ -355,18 +372,23 @@ function SeekBar({
             dragging ? "h-2.5" : "h-1.5 group-hover:h-2 group-focus-visible:h-2"
           } ${darkSurface ? "bg-white/20" : "bg-black/10"}`}
         >
-          <div className={`absolute inset-y-0 left-0 ${darkSurface ? "bg-white/30" : "bg-black/15"}`} style={{ width: `${pct(complete ? duration : readyUntil)}%` }} />
-          <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${pct(time)}%` }} />
+          <div
+            className={`absolute inset-0 origin-left transition-transform duration-500 ease-out ${darkSurface ? "bg-white/30" : "bg-black/15"}`}
+            style={{ transform: `scaleX(${pct(complete ? duration : readyUntil) / 100})` }}
+          />
+          <div ref={played} className="absolute inset-0 origin-left bg-accent will-change-transform" />
           {chapters.slice(1).map((c, i) => (
             <div key={i} className={`absolute inset-y-0 w-[3px] -translate-x-1/2 ${c.pending ? "bg-white/50" : darkSurface ? "bg-black/60" : "bg-paper"}`} style={{ left: `${pct(c.start)}%` }} />
           ))}
         </div>
-        <div
-          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow ring-2 ring-white transition-transform ${
-            dragging ? "size-4 scale-125" : "size-3.5 group-hover:scale-125 group-focus-visible:scale-125"
-          }`}
-          style={{ left: `${pct(time)}%` }}
-        />
+        {/* As wide as the bar, so sliding it by a percentage of itself puts the knob at that point of the bar. */}
+        <div ref={knob} className="pointer-events-none absolute inset-0 will-change-transform">
+          <div
+            className={`absolute left-0 top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow ring-2 ring-white transition-transform ${
+              dragging ? "scale-[1.4]" : "group-hover:scale-125 group-focus-visible:scale-125"
+            }`}
+          />
+        </div>
       </div>
       {hover !== null && duration > 0 && (
         <div

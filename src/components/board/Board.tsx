@@ -1,26 +1,28 @@
 "use client";
 
-import { useId, useMemo, useSyncExternalStore, type RefObject } from "react";
+import { useId, useMemo, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { clamp01, easeOutCubic } from "@/lib/board/anim";
 import { FULL_VIEW } from "@/lib/board/camera";
-import { BOARD_H, BOARD_W } from "@/lib/board/constants";
+import { BOARD_H, BOARD_W, INK } from "@/lib/board/constants";
 import type { ExploreOverrides } from "@/lib/board/explore";
-import { frameAt, penState, type Frame } from "@/lib/board/state";
+import type { Rect } from "@/lib/board/layout";
+import { inferBackdropMood, type BackdropMood } from "@/lib/board/mood";
+import { penAt } from "@/lib/board/pen";
+import { frameAt, type Frame, type FrameItem } from "@/lib/board/state";
 import { BOARD_THEMES, resolveThemeColor, type BoardTheme } from "@/lib/board/themes";
 import type { TimedElement, TimedScene, Timeline } from "@/lib/board/timeline";
-import { ElementView, Eraser, Pen } from "./BoardParts";
-import { inferBackdropMood, SceneBackdrop, type BackdropMood } from "./LivingDecor";
+import { Backdrop } from "./Backdrop";
+import { ElementView } from "./BoardParts";
+import { Eraser, Pen, unwiped } from "./Tools";
 
 export interface BoardOverlay {
   timeline: Timeline;
   time: number;
 }
 
-interface BoardProps {
+export interface BoardProps {
   timeline: Timeline | null;
   time: number;
-  /** Optional pre-computed frame (avoids duplicate frameAt work when parent already computed it). */
-  precomputedFrame?: Frame | null;
   /** A second timeline drawn on top (answers to questions). */
   overlay?: BoardOverlay | null;
   interactive?: boolean;
@@ -36,7 +38,7 @@ interface BoardProps {
   /** Optional ref to the underlying SVG element (used for PNG snapshot export). */
   svgRef?: RefObject<SVGSVGElement | null>;
   className?: string;
-  children?: React.ReactNode;
+  children?: ReactNode;
 }
 
 const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
@@ -71,6 +73,22 @@ function freezeBase(frame: Frame | null): Frame | null {
   };
 }
 
+/** Room around an element for its glow, sparks and shadow. */
+const SPILL = 130;
+
+/** Nothing of this finished element is in view, so it needn't keep animating until the camera comes back. */
+function outOfView({ el, p, motion }: FrameItem, view: Rect): boolean {
+  if (p < 1 || motion || view.w >= BOARD_W - 1) return false;
+  const b = el.bbox;
+  return b.x - SPILL > view.x + view.w || b.x + b.w + SPILL < view.x || b.y - SPILL > view.y + view.h || b.y + b.h + SPILL < view.y;
+}
+
+/** Puts its children at the edges of the screen instead of on the board: they stay the same size and place as the camera moves. */
+function OnScreen({ view, children }: { view: Rect; children: ReactNode }) {
+  const k = view.w / BOARD_W;
+  return <g data-screen="" transform={k > 0.9999 ? undefined : `translate(${view.x.toFixed(2)} ${view.y.toFixed(2)}) scale(${k.toFixed(5)})`}>{children}</g>;
+}
+
 function sceneBadgeLabel(scene: TimedScene | null): string | null {
   if (!scene) return null;
   if (scene.kind === "intro") return "INTRO";
@@ -85,7 +103,6 @@ function sceneBadgeLabel(scene: TimedScene | null): string | null {
 export function Board({
   timeline,
   time,
-  precomputedFrame,
   overlay,
   interactive = false,
   focusedId = null,
@@ -102,16 +119,16 @@ export function Board({
   const reduced = useSyncExternalStore(subscribeReducedMotion, () => window.matchMedia(reducedMotionQuery).matches, () => false);
   const palette = BOARD_THEMES[theme] ?? BOARD_THEMES.paper;
 
+  const answering = !!overlay;
   const baseFrame: Frame | null = useMemo(() => {
-    const raw = precomputedFrame !== undefined && !reduced && !overlay ? precomputedFrame : timeline ? frameAt(timeline, time, { still: reduced }) : null;
-    const settled = settle(raw, reduced);
-    return overlay ? freezeBase(settled) : settled;
-  }, [precomputedFrame, timeline, time, reduced, overlay]);
+    const settled = settle(timeline ? frameAt(timeline, time, { still: reduced }) : null, reduced);
+    return answering ? freezeBase(settled) : settled;
+  }, [timeline, time, reduced, answering]);
 
   const over: Frame | null = useMemo(() => settle(overlay ? frameAt(overlay.timeline, overlay.time, { still: reduced }) : null, reduced), [overlay, reduced]);
 
   // While an answer is drawn over a paused board, only the answer's pen moves.
-  const pen = showPen ? penState(over ? over.active : (baseFrame?.active ?? null)) : null;
+  const pen = showPen && !reduced ? (overlay ? penAt(over?.scene ?? null, overlay.time) : penAt(baseFrame?.scene ?? null, time)) : null;
   const label = baseFrame?.scene ? `Whiteboard: ${baseFrame.scene.title}` : "Whiteboard";
   // Answers are drawn over the whole board, so the camera steps back for them.
   const view = camera && baseFrame && !over ? baseFrame.view : FULL_VIEW;
@@ -128,144 +145,125 @@ export function Board({
 
   const badge = !overlay ? sceneBadgeLabel(baseFrame?.scene ?? null) : null;
   const speaking = !reduced && !overlay && !!baseFrame?.segment && baseFrame.wordIndex >= 0;
-  const mood = inferBackdropMood(baseFrame?.scene ?? null);
+  // The learner's own question (the intro board's title) sets the mood for the whole lesson.
+  const intro = timeline?.scenes[0];
+  const mood = inferBackdropMood(baseFrame?.scene ?? null, intro?.kind === "intro" ? intro.title : "");
   const sceneSpan = baseFrame?.scene ? Math.max(0.1, baseFrame.scene.contentEnd - baseFrame.scene.start) : 1;
   const sceneProgress = !overlay && baseFrame?.scene ? clamp01((time - baseFrame.scene.start) / sceneSpan) : 0;
-  // Smoothly fade the top-left title and top-right chapter badge when the camera zooms away so neither ever clips mid-character!
+  // The title fades before the camera would crop it mid-word; the chapter pill only shows with the whole board.
+  const erase = overlay ? 0 : (baseFrame?.erase ?? 0);
   const titleFade = reduced || overlay ? 1 : clamp01(1 - Math.max((view.x - 20) / 64, (view.y - 8) / 38));
-  const badgeFade = reduced || overlay ? 1 : clamp01(1 - Math.max((1545 - (view.x + view.w)) / 68, (view.y - 8) / 38));
-  const titleFlareU = !reduced && !overlay && baseFrame?.scene && sceneAge > 0.08 && sceneAge < 1.15 ? clamp01((sceneAge - 0.08) / 1.07) : 0;
+  const badgeFade = reduced || overlay ? 1 : clamp01(1 - (BOARD_W - view.w) / 110);
 
   return (
-    <svg
-      ref={svgRef}
-      viewBox={`${view.x.toFixed(2)} ${view.y.toFixed(2)} ${view.w.toFixed(2)} ${view.h.toFixed(2)}`}
-      className={className}
-      role="group"
-      aria-label={label}
-      preserveAspectRatio="xMidYMid meet"
-    >
-      <defs>
-        <pattern id={`${uid}-dots`} width="40" height="40" patternUnits="userSpaceOnUse">
-          <circle cx="20" cy="20" r="1.6" fill={palette.dot} />
-        </pattern>
-        <radialGradient id={`${uid}-vig`} cx="50%" cy="46%" r="68%">
-          <stop offset="68%" stopColor="transparent" stopOpacity={0} />
-          <stop offset="100%" stopColor={palette.vignette} stopOpacity={1} />
-        </radialGradient>
-      </defs>
-      <rect width={BOARD_W} height={BOARD_H} fill={palette.bg} />
-      <rect width={BOARD_W} height={BOARD_H} fill={`url(#${uid}-dots)`} />
-      <SceneBackdrop scene={baseFrame?.scene ?? null} t={time} palette={palette} still={reduced} view={view} />
-      <rect width={BOARD_W} height={BOARD_H} fill={`url(#${uid}-vig)`} style={{ pointerEvents: "none" }} />
+    <div className={className} style={{ position: "relative", overflow: "hidden" }}>
+      <Backdrop mood={mood} t={time} palette={palette} still={reduced} view={view} />
+      <svg
+        ref={svgRef}
+        viewBox={`${view.x.toFixed(2)} ${view.y.toFixed(2)} ${view.w.toFixed(2)} ${view.h.toFixed(2)}`}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+        role="group"
+        aria-label={label}
+        preserveAspectRatio="xMidYMid meet"
+      >
+        {showIntroMotif && <IntroKineticMotif t={time} mood={mood} palette={palette} offsetX={introMotifOffsetX} />}
 
-      {showIntroMotif && <IntroKineticMotif t={time} mood={mood} palette={palette} offsetX={introMotifOffsetX} />}
-
-      {/* Subtle animated Chapter Pill in top-right corner */}
-      {badge && badgeFade > 0.02 && (
-        <g transform={`translate(${1460 + (1 - sceneIn) * 32} 56)`} opacity={(0.88 * sceneIn * badgeFade).toFixed(3)} style={{ pointerEvents: "none" }} aria-hidden>
-          <rect x={-76} y={-20} width={152} height={40} rx={20} fill={resolveThemeColor("#dbeafe", palette)} stroke={resolveThemeColor("#2563eb", palette)} strokeWidth={2} opacity={0.92} />
-          <text y={6} fontSize={18} fontWeight={700} letterSpacing={1.4} fill={resolveThemeColor("#2563eb", palette)} textAnchor="middle" fontFamily="var(--font-geist-sans), sans-serif">
-            {badge}
-          </text>
-        </g>
-      )}
-
-      {/* Crisp chapter-open kinetic spark sweeping cleanly along the title underline */}
-      {titleFlareU > 0 && titleFlareU < 1 && titleFade > 0.5 && (
-        <g opacity={Math.sin(Math.PI * titleFlareU) * 0.85 * titleFade} style={{ pointerEvents: "none" }} aria-hidden>
-          {(() => {
-            const fx = 72 + easeOutCubic(titleFlareU) * 440;
-            const fy = 104;
-            const col = resolveThemeColor("#2563eb", palette) ?? "#38bdf8";
-            return (
-              <>
-                <line x1={(fx - 64).toFixed(1)} y1={fy} x2={fx.toFixed(1)} y2={fy} stroke={col} strokeWidth={5} strokeLinecap="round" opacity={0.45} />
-                <circle cx={fx.toFixed(1)} cy={fy} r={8} fill="#fde047" opacity={0.4} />
-                <circle cx={fx.toFixed(1)} cy={fy} r={3.8} fill="#ffffff" />
-              </>
-            );
-          })()}
-        </g>
-      )}
-
-      <g transform={sceneTransform} opacity={sceneIn < 0.999 ? (0.35 + 0.65 * sceneIn).toFixed(3) : undefined}>
-        {baseFrame?.items.map(({ el, p, bump, recoil, triumph, morphArrival, age, since, motion }) => {
-          const isTitle = el.kind === "title";
-          if (isTitle && titleFade <= 0.02) return null;
-          const node = (
-            <ElementView
-              key={`${el.sceneId}:${el.id}`}
-              el={el}
-              p={p}
-              bump={bump}
-              recoil={recoil}
-              triumph={triumph}
-              morphArrival={morphArrival}
-              age={age}
-              since={since}
-              motion={motion}
-              uid={uid}
-              palette={palette}
-              still={reduced}
-              explore={explore}
-              interactive={interactive && !overlay}
-              focused={focusedId === el.id}
-              onAsk={onAsk}
-            />
-          );
-          return isTitle && titleFade < 0.999 ? (
-            <g key={`${el.sceneId}:${el.id}`} opacity={titleFade.toFixed(3)}>
-              {node}
+        {badge && badgeFade > 0.02 && (
+          <OnScreen view={view}>
+            <g transform={`translate(${(1460 + (1 - sceneIn) * 32).toFixed(1)} 56)`} opacity={(0.88 * sceneIn * badgeFade).toFixed(3)} style={{ pointerEvents: "none" }} aria-hidden>
+              <rect x={-76} y={-20} width={152} height={40} rx={20} fill={resolveThemeColor("#dbeafe", palette)} stroke={resolveThemeColor("#2563eb", palette)} strokeWidth={2} opacity={0.92} />
+              <text y={6} fontSize={18} fontWeight={700} letterSpacing={1.4} fill={resolveThemeColor("#2563eb", palette)} textAnchor="middle" fontFamily="var(--font-geist-sans), sans-serif">
+                {badge}
+              </text>
             </g>
-          ) : (
-            node
-          );
-        })}
-      </g>
+          </OnScreen>
+        )}
 
-      {over && (
-        <g>
-          {over.items.map(({ el, p, bump, recoil, triumph, morphArrival, age, since, motion }) => (
-            <ElementView
-              key={`ov:${el.sceneId}:${el.id}`}
-              el={el}
-              p={p}
-              bump={bump}
-              recoil={recoil}
-              triumph={triumph}
-              morphArrival={morphArrival}
-              age={age}
-              since={since}
-              motion={motion}
-              uid={`${uid}ov`}
-              palette={palette}
-              still={reduced}
-              interactive={false}
-              focused={false}
-            />
-          ))}
+        {erase > 0 && (
+          <clipPath id={`${uid}-wipe`}>
+            <polygon points={unwiped(erase)} />
+          </clipPath>
+        )}
+        <g clipPath={erase > 0 ? `url(#${uid}-wipe)` : undefined}>
+        <g transform={sceneTransform} opacity={sceneIn < 0.999 ? (0.35 + 0.65 * sceneIn).toFixed(3) : undefined}>
+          {baseFrame?.items.map((item) => {
+            const { el, p, bump, recoil, triumph, morphArrival, age, since, motion } = item;
+            const isTitle = el.kind === "title";
+            const node = (
+              <ElementView
+                key={`${el.sceneId}:${el.id}`}
+                el={el}
+                p={p}
+                bump={bump}
+                recoil={recoil}
+                triumph={triumph}
+                morphArrival={morphArrival}
+                age={age}
+                since={since}
+                motion={motion}
+                uid={uid}
+                palette={palette}
+                still={reduced}
+                explore={explore}
+                asleep={outOfView(item, view)}
+                interactive={interactive && !overlay}
+                focused={focusedId === el.id}
+                onAsk={onAsk}
+              />
+            );
+            return isTitle ? (
+              <g key={`${el.sceneId}:${el.id}`} data-title="" opacity={titleFade < 0.999 ? titleFade.toFixed(3) : undefined}>
+                {node}
+              </g>
+            ) : (
+              node
+            );
+          })}
         </g>
-      )}
-
-      {/* Subtle live narrator voice-energy visualizer in the bottom-right corner */}
-      {speaking && <VoicePulseCorner t={time} wordIndex={baseFrame?.wordIndex ?? 0} palette={palette} />}
-
-      {/* Sleek cinema chapter progress ribbon along bottom board edge with glowing playhead tip */}
-      {!overlay && baseFrame?.scene && sceneProgress > 0.005 && baseFrame.erase === 0 && (
-        <g style={{ pointerEvents: "none" }} aria-hidden>
-          <rect x={0} y={BOARD_H - 5} width={BOARD_W} height={5} fill={resolveThemeColor("#2563eb", palette)} opacity={palette.dark ? 0.16 : 0.09} />
-          <rect x={0} y={BOARD_H - 5} width={(BOARD_W * sceneProgress).toFixed(1)} height={5} fill={resolveThemeColor("#2563eb", palette)} opacity={palette.dark ? 0.78 : 0.52} />
-          {speaking && (
-            <circle cx={(BOARD_W * sceneProgress).toFixed(1)} cy={BOARD_H - 2.5} r={5.5} fill={resolveThemeColor("#ea580c", palette)} opacity={0.85} />
-          )}
         </g>
-      )}
 
-      {baseFrame && baseFrame.erase > 0 && !overlay && <Eraser progress={baseFrame.erase} width={BOARD_W} height={BOARD_H} color={palette.bg} dark={palette.dark} />}
-      {pen && <Pen x={pen.x} y={pen.y} color={resolveThemeColor(pen.color, palette) ?? pen.color} tilt={pen.tilt} opacity={pen.opacity} dark={palette.dark} />}
-      {children}
-    </svg>
+        {over && (
+          <g>
+            {over.items.map(({ el, p, bump, recoil, triumph, morphArrival, age, since, motion }) => (
+              <ElementView
+                key={`ov:${el.sceneId}:${el.id}`}
+                el={el}
+                p={p}
+                bump={bump}
+                recoil={recoil}
+                triumph={triumph}
+                morphArrival={morphArrival}
+                age={age}
+                since={since}
+                motion={motion}
+                uid={`${uid}ov`}
+                palette={palette}
+                still={reduced}
+                interactive={false}
+                focused={false}
+              />
+            ))}
+          </g>
+        )}
+
+        {/* How far this board has got, and the narrator's voice, at the edge of the screen */}
+        {!overlay && baseFrame?.scene && (
+          <OnScreen view={view}>
+            {speaking && <VoicePulseCorner t={time} wordIndex={baseFrame.wordIndex} palette={palette} />}
+            {sceneProgress > 0.005 && baseFrame.erase === 0 && (
+              <g style={{ pointerEvents: "none" }} aria-hidden>
+                <rect x={0} y={BOARD_H - 5} width={BOARD_W} height={5} fill={resolveThemeColor("#2563eb", palette)} opacity={palette.dark ? 0.16 : 0.09} />
+                <rect x={0} y={BOARD_H - 5} width={(BOARD_W * sceneProgress).toFixed(1)} height={5} fill={resolveThemeColor("#2563eb", palette)} opacity={palette.dark ? 0.78 : 0.52} />
+              </g>
+            )}
+          </OnScreen>
+        )}
+
+        {erase > 0 && <Eraser progress={erase} theme={theme} accent={resolveThemeColor(INK.blue, palette) ?? INK.blue} />}
+        {pen && <Pen pen={pen} color={resolveThemeColor(pen.color, palette) ?? pen.color} theme={theme} />}
+        {children}
+      </svg>
+    </div>
   );
 }
 

@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Board, type BoardOverlay } from "@/components/board/Board";
+import { LiveBoard, type ExploreMode } from "@/components/board/LiveBoard";
 import { Icon } from "@/components/ui/Icon";
-import type { ExploreCapabilities, ExploreOverrides } from "@/lib/board/explore";
-import type { Frame } from "@/lib/board/state";
+import type { ExploreCapabilities } from "@/lib/board/explore";
 import { BOARD_THEMES, type BoardTheme } from "@/lib/board/themes";
 import type { TimedElement, Timeline } from "@/lib/board/timeline";
-import type { PlayerState } from "@/lib/player/player";
+import type { LessonPlayer, PlayerState } from "@/lib/player/player";
 
 export type StageMode =
   | { kind: "planning"; topic: string }
@@ -17,17 +16,16 @@ export type StageMode =
 interface BoardStageProps {
   mode: StageMode;
   timeline: Timeline | null;
-  time: number;
-  precomputedFrame?: Frame | null;
+  player: LessonPlayer;
   state: PlayerState;
-  overlay?: BoardOverlay | null;
-  answerTimeline?: Timeline | null;
-  answerTime?: number;
+  /** Where the lesson stands while it isn't moving; null while it plays. */
+  parkedAt: number | null;
+  /** The answer being given, and the moment of the lesson it was asked at. */
+  answer?: { timeline: Timeline; player: LessonPlayer; askedAt: number } | null;
   focusedId?: string | null;
   theme?: BoardTheme;
   fullscreen?: boolean;
-  explore?: ExploreOverrides;
-  exploreOpen?: boolean;
+  explore?: ExploreMode | null;
   exploreCapabilities?: ExploreCapabilities;
   onToggleExplore?: () => void;
   svgRef?: RefObject<SVGSVGElement | null>;
@@ -49,6 +47,7 @@ type TapFeedback = { id: number; kind: "back" | "forward" | "play" | "pause" };
 
 export function BoardStage(p: BoardStageProps) {
   const { mode, theme = "paper", fullscreen = false } = p;
+  const atStart = p.parkedAt !== null && p.parkedAt < 0.3;
   const palette = BOARD_THEMES[theme] ?? BOARD_THEMES.paper;
   const [feedback, setFeedback] = useState<TapFeedback | null>(null);
   const lastTap = useRef<{ t: number; side: "left" | "center" | "right" }>({ t: 0, side: "center" });
@@ -69,7 +68,7 @@ export function BoardStage(p: BoardStageProps) {
   };
 
   const handleBoardClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (mode.kind !== "lesson" || !p.timeline || p.state === "ended" || (p.state === "idle" && p.time < 0.3)) return;
+    if (mode.kind !== "lesson" || !p.timeline || p.state === "ended" || (p.state === "idle" && atStart)) return;
     if ((e.target as HTMLElement).closest("button, a, [role='button']")) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const xFrac = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
@@ -135,19 +134,20 @@ export function BoardStage(p: BoardStageProps) {
               : `board-fit-box w-full rounded-2xl border shadow-[0_1px_2px_rgb(0_0_0/0.04),0_10px_28px_-14px_rgb(0_0_0/0.22)] ${palette.dark ? "border-white/10" : "border-black/10"}`
           }`}
         >
-        {mode.kind === "answer" && mode.freshBoard ? (
-          <Board timeline={p.answerTimeline ?? null} time={p.answerTime ?? 0} theme={theme} svgRef={p.svgRef} className="block aspect-video w-full" />
+        {mode.kind === "answer" && mode.freshBoard && p.answer ? (
+          <LiveBoard key="fresh" player={p.answer.player} timeline={p.answer.timeline} theme={theme} svgRef={p.svgRef} className="block aspect-video w-full" />
         ) : (
-          <Board
+          <LiveBoard
+            key="lesson"
+            player={p.player}
             timeline={p.timeline}
-            time={p.time}
-            precomputedFrame={mode.kind === "lesson" ? p.precomputedFrame : undefined}
-            overlay={mode.kind === "answer" ? p.overlay : null}
+            frozenAt={p.answer?.askedAt ?? null}
+            answer={mode.kind === "answer" ? p.answer : null}
             interactive={mode.kind === "lesson"}
             focusedId={p.focusedId}
             onAsk={p.onAsk}
             theme={theme}
-            explore={mode.kind === "lesson" ? p.explore : undefined}
+            explore={mode.kind === "lesson" ? p.explore : null}
             svgRef={p.svgRef}
             className="block aspect-video w-full"
           />
@@ -180,14 +180,14 @@ export function BoardStage(p: BoardStageProps) {
         )}
 
         {/* Subtle paused tap-to-ask hint + Bret Victor "Explore live" simulation trigger */}
-        {mode.kind === "lesson" && p.state === "paused" && p.time >= 0.2 && (
+        {mode.kind === "lesson" && p.state === "paused" && !atStart && (
           <>
             <div className="pointer-events-none absolute bottom-2 left-2 hidden sm:block">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-ink/75 px-2.5 py-1 text-[11px] font-medium text-white/95 shadow backdrop-blur-sm">
                 <Icon name="pointer" className="size-3" /> Tap any drawing to ask about it
               </span>
             </div>
-            {p.exploreCapabilities?.available && !p.exploreOpen && p.onToggleExplore && (
+            {p.exploreCapabilities?.available && !p.explore && p.onToggleExplore && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -214,7 +214,7 @@ export function BoardStage(p: BoardStageProps) {
           </div>
         )}
 
-        {mode.kind === "lesson" && (p.state === "idle" || p.state === "paused") && p.time < 0.3 && p.timeline && (
+        {mode.kind === "lesson" && (p.state === "idle" || p.state === "paused") && atStart && p.timeline && (
           <button
             type="button"
             onClick={p.onPlay}

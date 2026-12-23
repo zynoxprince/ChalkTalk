@@ -40,14 +40,16 @@ export const WASH: Record<Color, string> = {
   purple: "#ede9fe",
 };
 export const MARKER_YELLOW = "#facc15";
+/** Soft shadow under shapes on the board (a theme can deepen it). */
+export const SHADOW = "rgba(24, 20, 12, 0.1)";
 export const NOTE_FILL = "#fef3c7";
 export const NOTE_STROKE = "#d97706";
 
 /** Seconds of silence between narration segments, and between boards. */
 export const SEGMENT_GAP = 0.35;
-export const SCENE_GAP = 1.1;
+export const SCENE_GAP = 1.2;
 /** Erase animation at the end of a board (inside SCENE_GAP). */
-export const ERASE_TIME = 0.7;
+export const ERASE_TIME = 0.9;
 /** Drawing starts slightly before the cue word is spoken, like a real teacher. */
 export const CUE_LEAD = 0.15;
 /** Speaking-rate estimate used before real audio durations are known. */

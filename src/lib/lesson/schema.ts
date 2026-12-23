@@ -84,6 +84,9 @@ export const MOTION_KINDS = [
   "explode_apart",
   "flip_card",
   "pulse_glow",
+  "drop",
+  "swap",
+  "tilt",
 ] as const;
 
 export const ACTION_KINDS = [

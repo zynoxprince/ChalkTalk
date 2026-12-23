@@ -165,6 +165,7 @@ function repairAction(a: Action, narration: string, index: number): Action | nul
     case "morph":
     case "attract":
     case "repel":
+    case "swap":
       // Something moves around, slams into, spirals into, morphs into, attracts to, or repels from another element.
       if (!out.target) out.target = out.from;
       if (!out.target || !out.to) return null;
@@ -184,6 +185,8 @@ function repairAction(a: Action, narration: string, index: number): Action | nul
     case "explode_apart":
     case "flip_card":
     case "pulse_glow":
+    case "tilt":
+    case "drop":
       if (!out.target) out.target = out.from ?? out.to;
       if (!out.target) return null;
       break;

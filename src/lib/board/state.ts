@@ -1,14 +1,17 @@
-import { drawEase } from "./anim";
+import { drawEase, smooth } from "./anim";
 import { cameraAt, FULL_VIEW } from "./camera";
 import { motionTransform, type MotionFrame } from "./motion";
 import { ERASE_TIME, SCENE_GAP } from "./constants";
-import type { Pt, Rect } from "./layout";
+import type { Rect } from "./layout";
 import type { TimedElement, TimedScene, TimedSegment, Timeline } from "./timeline";
 
 /**
  * What the board looks like at time t. Pure and allocation-light: the renderer
  * calls this every animation frame, and seeking is just calling it with a new t.
  */
+
+export { pointAlong } from "./path";
+export { penPosition, penState, type PenInfo } from "./pen";
 
 /** How long an emphasised element's bump lasts. */
 export const BUMP_TIME = 0.55;
@@ -63,6 +66,36 @@ export function segmentAt(tl: Timeline, t: number): TimedSegment | null {
   return found;
 }
 
+/** The line being spoken at t (its index in `tl.segments`, or -1) and its current word (-1 before the first). */
+export function captionAt(tl: Timeline, t: number): { index: number; wordIndex: number } {
+  let index = -1;
+  for (let i = 0; i < tl.segments.length && tl.segments[i].start <= t; i++) index = i;
+  if (index < 0 || t > tl.segments[index].end + 0.6) return { index: -1, wordIndex: -1 };
+  let wordIndex = -1;
+  const { words } = tl.segments[index];
+  while (wordIndex + 1 < words.length && words[wordIndex + 1].start <= t) wordIndex++;
+  return { index, wordIndex };
+}
+
+/** Motions the camera leans towards while they happen, for this long. */
+const FOLLOWED = new Set(["launch", "collide", "move", "attract", "repel", "drop", "swap"]);
+const FOLLOW_TIME = 1.7;
+
+/** Something on its way across the board, for the camera to lean towards: the lean fades in and out, so the view never jumps. */
+function tracked(items: FrameItem[], t: number): [number, number, number] | undefined {
+  let best: [number, number, number] | undefined;
+  for (const { el, motion } of items) {
+    if (!motion?.offset || !el.motions) continue;
+    for (const m of el.motions) {
+      const u = (t - m.start) / FOLLOW_TIME;
+      if (u <= 0 || u >= 1 || !FOLLOWED.has(m.type)) continue;
+      const weight = smooth(u / 0.3) * smooth((1 - u) / 0.45);
+      if (!best || weight > best[2]) best = [el.bbox.x + el.bbox.w / 2 + motion.offset[0], el.bbox.y + el.bbox.h / 2 + motion.offset[1], weight];
+    }
+  }
+  return best;
+}
+
 /** `still`: for reduced motion, continuous motions are left out and one-off ones shown finished. */
 export function frameAt(tl: Timeline, t: number, opts: { still?: boolean } = {}): Frame {
   const empty: Frame = { t, scene: null, items: [], erase: 0, segment: null, wordIndex: -1, active: null, view: FULL_VIEW };
@@ -101,144 +134,7 @@ export function frameAt(tl: Timeline, t: number, opts: { still?: boolean } = {})
     if (t >= eraseStart) erase = Math.min(1, (t - eraseStart) / ERASE_TIME);
   }
 
-  const segment = segmentAt(tl, t);
-  let wordIndex = -1;
-  if (segment && t <= segment.end + 0.6) {
-    for (let i = 0; i < segment.words.length; i++) {
-      if (segment.words[i].start <= t) wordIndex = i;
-      else break;
-    }
-  }
-  let track: [number, number] | undefined;
-  if (!opts.still && t > scene.start + 0.15 && t < scene.contentEnd - 0.15) {
-    for (const it of items) {
-      if (!it.motion?.move || !it.el.motions?.length) continue;
-      const activeMove = it.el.motions.some(
-        (m) =>
-          (m.type === "launch" || m.type === "collide" || m.type === "move" || m.type === "attract" || m.type === "repel") &&
-          t >= m.start &&
-          t <= m.start + 1.25,
-      );
-      if (!activeMove) continue;
-      const tr = it.motion.move.match(/^translate\((-?[\d.]+) (-?[\d.]+)\)/);
-      const dx = tr ? Number(tr[1]) : 0;
-      const dy = tr ? Number(tr[2]) : 0;
-      track = [it.el.bbox.x + it.el.bbox.w / 2 + dx, it.el.bbox.y + it.el.bbox.h / 2 + dy];
-    }
-  }
-  return { t, scene, items, erase, segment: segment && t <= segment.end + 0.6 ? segment : null, wordIndex, active, view: cameraAt(scene.camera, t, { still: opts.still, impacts: scene.impacts, track }) };
-}
-
-/** Position along a polyline at fraction f (0..1) of its length. */
-export function pointAlong(trail: Pt[], f: number): Pt {
-  if (trail.length === 0) return [0, 0];
-  if (trail.length === 1 || f <= 0) return trail[0];
-  const lens: number[] = [];
-  let total = 0;
-  for (let i = 1; i < trail.length; i++) {
-    const l = Math.hypot(trail[i][0] - trail[i - 1][0], trail[i][1] - trail[i - 1][1]);
-    lens.push(l);
-    total += l;
-  }
-  if (f >= 1 || total === 0) return trail[trail.length - 1];
-  let d = f * total;
-  for (let i = 0; i < lens.length; i++) {
-    if (d <= lens[i]) {
-      const r = lens[i] === 0 ? 0 : d / lens[i];
-      return [trail[i][0] + (trail[i + 1][0] - trail[i][0]) * r, trail[i][1] + (trail[i + 1][1] - trail[i][1]) * r];
-    }
-    d -= lens[i];
-  }
-  return trail[trail.length - 1];
-}
-
-export interface PenInfo {
-  x: number;
-  y: number;
-  color: string;
-  /** Natural writing sway angle in degrees. */
-  tilt: number;
-  /** Smooth fade-out at the very end of an element so the pen lifts gently. */
-  opacity: number;
-}
-
-/** Rich pen state for the element currently being drawn (position, ink color, writing sway, lift-off). */
-export function penState(item: FrameItem | null): PenInfo | null {
-  if (!item) return null;
-  const { el, p } = item;
-  const opacity = p > 0.94 ? Math.max(0, (1 - p) / 0.06) : Math.min(1, p / 0.06);
-  for (const part of el.parts) {
-    if (p < part.a || p > part.b) continue;
-    const local = part.b > part.a ? (p - part.a) / (part.b - part.a) : 1;
-    const wobble = 32 + 5 * Math.sin(local * Math.PI * 10);
-    if (part.type === "text") {
-      const n = part.lines.length;
-      const li = Math.min(n - 1, Math.floor(local * n));
-      const lineLocal = local * n - li;
-      const w = part.widths[li] ?? 0;
-      const x0 = part.anchor === "middle" ? part.x - w / 2 : part.x;
-      return { x: x0 + w * lineLocal, y: part.y + li * part.size * part.lineHeight - part.size * 0.15, color: part.color, tilt: 28 + 6 * Math.sin(lineLocal * Math.PI * 14), opacity };
-    }
-    if (part.type === "stroke" && part.trail) {
-      const [x, y] = pointAlong(part.trail, local);
-      return { x, y, color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "icon") {
-      return { x: part.x + part.size * local, y: part.y + part.size * (0.3 + 0.4 * Math.sin(local * Math.PI)), color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "bar") {
-      return { x: part.x + part.w * (0.2 + 0.6 * local), y: part.base - part.h * Math.min(1, local / 0.75), color: part.color, tilt: 30, opacity };
-    }
-    if (part.type === "wedge") {
-      const ang = part.a0 + (part.a1 - part.a0) * local;
-      return { x: part.cx + part.r * 0.78 * Math.sin(ang), y: part.cy - part.r * 0.78 * Math.cos(ang), color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "wave") {
-      const px = part.x + part.w * local;
-      const py = part.y + part.h / 2 + Math.sin(local * part.cycles * Math.PI * 2) * part.h * part.amp;
-      return { x: px, y: py, color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "beam" || part.type === "stream") {
-      const [x, y] = pointAlong(part.trail, local);
-      return { x, y, color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "field") {
-      const ang = local * Math.PI * 2;
-      const rx = part.w * 0.35 * local;
-      const ry = part.h * 0.35 * local;
-      return { x: part.x + part.w / 2 + rx * Math.cos(ang), y: part.y + part.h / 2 + ry * Math.sin(ang), color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "network") {
-      return { x: part.x + part.w * (0.1 + 0.8 * local), y: part.y + part.h * (0.5 + 0.25 * Math.sin(local * Math.PI * 4)), color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "race") {
-      const li = Math.min(part.lanes.length - 1, Math.floor(local * part.lanes.length));
-      const laneH = part.h / Math.max(1, part.lanes.length);
-      return { x: part.x + part.w * ((local * part.lanes.length) % 1), y: part.y + (li + 0.5) * laneH, color: part.lanes[li]?.color ?? "#2563eb", tilt: wobble, opacity };
-    }
-    if (part.type === "machine" || part.type === "spectrum" || part.type === "sim" || part.type === "diagram" || part.type === "algo") {
-      return { x: part.x + part.w * (0.1 + 0.8 * local), y: part.y + part.h * (0.5 + 0.18 * Math.sin(local * Math.PI * 3)), color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "solar") {
-      const ang = local * Math.PI * 2;
-      return { x: part.x + part.w / 2 + part.w * 0.32 * Math.cos(ang), y: part.y + part.h / 2 + part.h * 0.22 * Math.sin(ang), color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "formula") {
-      return { x: part.x + (local - 0.5) * part.text.length * part.size * 0.45, y: part.y - part.size * 0.18, color: part.color, tilt: 28 + 6 * Math.sin(local * Math.PI * 12), opacity };
-    }
-    if (part.type === "gauge") {
-      const ang = -Math.PI + Math.PI * part.fraction * local;
-      return { x: part.cx + part.r * 0.78 * Math.cos(ang), y: part.cy + part.r * 0.78 * Math.sin(ang), color: part.color, tilt: wobble, opacity };
-    }
-    if (part.type === "count") {
-      return { x: part.x + part.size * (local - 0.5) * 1.6, y: part.y - part.size * 0.25, color: part.color, tilt: wobble, opacity };
-    }
-  }
-  return null;
-}
-
-/** Where the pen tip is for the element being drawn, if anywhere sensible. */
-export function penPosition(item: FrameItem | null): Pt | null {
-  const s = penState(item);
-  return s ? [s.x, s.y] : null;
+  const caption = captionAt(tl, t);
+  const track = opts.still || t < scene.start + 0.15 || t > scene.contentEnd - 0.15 ? undefined : tracked(items, t);
+  return { t, scene, items, erase, segment: tl.segments[caption.index] ?? null, wordIndex: caption.wordIndex, active, view: cameraAt(scene.camera, t, { still: opts.still, impacts: scene.impacts, track }) };
 }
