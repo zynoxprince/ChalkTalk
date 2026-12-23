@@ -1,11 +1,11 @@
 "use client";
 
-import { createElement, memo } from "react";
+import { createElement, memo, type SVGProps } from "react";
 import { bumpScale, clamp01, easeInOutCubic, easeOutCubic, formatNumber, smooth, springOut } from "@/lib/board/anim";
 import { BOARD_H, BOARD_W } from "@/lib/board/constants";
 import { effectiveSimTime, type ExploreOverrides } from "@/lib/board/explore";
 import type { IconNode } from "@/lib/board/icons";
-import type { Part } from "@/lib/board/layout";
+import { isRound, type Part } from "@/lib/board/layout";
 import type { MotionEffect, MotionFrame } from "@/lib/board/motion";
 import { lengthOf, pointAlong } from "@/lib/board/path";
 import { linesWritten } from "@/lib/board/pen";
@@ -929,16 +929,21 @@ function PartView({
     }
     case "ripple": {
       const color = tc(part.color);
+      const ring = (out: number, props: SVGProps<SVGElement>, key?: number) =>
+        part.square ? (
+          <rect key={key} x={part.cx - part.rx - out} y={part.cy - part.ry - out} width={2 * (part.rx + out)} height={2 * (part.ry + out)} rx={16 + out * 0.8} {...(props as SVGProps<SVGRectElement>)} />
+        ) : (
+          <ellipse key={key} cx={part.cx} cy={part.cy} rx={part.rx + out} ry={part.ry + out} {...(props as SVGProps<SVGEllipseElement>)} />
+        );
       return (
         <g>
-          <ellipse cx={part.cx} cy={part.cy} rx={part.rx} ry={part.ry} fill={color} opacity={0.12 * Math.sin(Math.PI * lp)} />
+          {ring(0, { fill: color, opacity: 0.12 * Math.sin(Math.PI * lp) })}
           {[0, 0.22, 0.44].map((delay, i) => {
             const q = clamp01((lp - delay) / 0.56);
             if (q <= 0 || q >= 1) return null;
-            const s = 1 + 0.52 * easeOutCubic(q);
-            return <ellipse key={i} cx={part.cx} cy={part.cy} rx={part.rx * s} ry={part.ry * s} fill="none" stroke={color} strokeWidth={1.5 + 5.5 * (1 - q)} opacity={0.78 * (1 - q)} />;
+            return ring(part.reach * easeOutCubic(q), { fill: "none", stroke: color, strokeWidth: 1.5 + 5.5 * (1 - q), opacity: 0.78 * (1 - q) }, i);
           })}
-          {!still && lp < 0.72 && (
+          {!still && !part.square && lp < 0.72 && (
             <g opacity={(1 - lp / 0.72) * 0.75} stroke={color} strokeWidth={3} strokeLinecap="round">
               {[0, 1, 2, 3, 4, 5].map((i) => {
                 const ang = (i * Math.PI) / 3 + 0.25;
@@ -1409,7 +1414,7 @@ function ArrivalSparkles({ cx, cy, rx, ry, color, phase }: { cx: number; cy: num
 }
 
 /** Choreographic FX overlays spawned by `collide`, `launch`, and `morph` motions. */
-function MotionEffectsView({ effects, color, palette }: { effects: MotionEffect[]; color: string; palette: ThemePalette }) {
+function MotionEffectsView({ el, effects, color, palette }: { el: TimedElement; effects: MotionEffect[]; color: string; palette: ThemePalette }) {
   const accent = resolveThemeColor(color, palette) ?? color;
   const gold = resolveThemeColor("#ea580c", palette) ?? "#f59e0b";
   const purple = resolveThemeColor("#7c3aed", palette) ?? "#a78bfa";
@@ -1531,12 +1536,20 @@ function MotionEffectsView({ effects, color, palette }: { effects: MotionEffect[
           );
         }
         if (fx.type === "glow") {
-          const sp = easeOutCubic(p);
+          // A halo in the shape of the thing itself, and a ring that spreads out from it.
+          const b = el.hull?.[0] ?? el.bbox;
+          const tint = resolveThemeColor(fx.color ?? color, palette) ?? accent;
           const fade = Math.sin(Math.PI * p);
+          const ring = (out: number, width: number, opacity: number) =>
+            isRound(el) ? (
+              <ellipse cx={b.x + b.w / 2} cy={b.y + b.h / 2} rx={(b.w / 2 + out).toFixed(1)} ry={(b.h / 2 + out).toFixed(1)} strokeWidth={width.toFixed(1)} opacity={opacity.toFixed(3)} />
+            ) : (
+              <rect x={(b.x - out).toFixed(1)} y={(b.y - out).toFixed(1)} width={(b.w + 2 * out).toFixed(1)} height={(b.h + 2 * out).toFixed(1)} rx={(8 + out).toFixed(1)} strokeWidth={width.toFixed(1)} opacity={opacity.toFixed(3)} />
+            );
           return (
-            <g key={idx} opacity={fade * 0.85}>
-              <circle cx={x} cy={y} r={(46 + sp * 58).toFixed(1)} fill="none" stroke={accent} strokeWidth={(4.5 * (1 - p * 0.5)).toFixed(1)} opacity={0.62} />
-              <circle cx={x} cy={y} r={(32 + sp * 34).toFixed(1)} fill={accent} opacity={palette.dark ? 0.14 : 0.09} />
+            <g key={idx} fill="none" stroke={tint}>
+              {ring(8, 14, (palette.dark ? 0.16 : 0.12) + 0.1 * fade)}
+              {ring(8 + 24 * easeOutCubic(p), 4.5 * (1 - p * 0.6), 0.62 * fade)}
             </g>
           );
         }
@@ -1642,7 +1655,7 @@ function ElementViewImpl({ el, p, bump, recoil, triumph, morphArrival = -1, age,
         key={i}
         part={part}
         lp={local(part, p)}
-        age={age}
+        age={age + (motion?.ahead ?? 0)}
         since={since}
         palette={palette}
         still={still}
@@ -1734,7 +1747,7 @@ function ElementViewImpl({ el, p, bump, recoil, triumph, morphArrival = -1, age,
   const iconFxColor = el.iconColor ? resolveThemeColor(el.iconColor, palette) ?? el.iconColor : "";
   const greenFlash = resolveThemeColor("#15803d", palette) ?? "#15803d";
   const purpleFlash = resolveThemeColor("#7c3aed", palette) ?? "#a78bfa";
-  const effectsNode = motion?.effects?.length && !still ? <MotionEffectsView effects={motion.effects} color={el.iconColor ?? "#2563eb"} palette={palette} /> : null;
+  const effectsNode = motion?.effects?.length && !still ? <MotionEffectsView el={el} effects={motion.effects} color={el.iconColor ?? "#2563eb"} palette={palette} /> : null;
 
   if (groupOpacity <= 0.005) {
     return effectsNode;

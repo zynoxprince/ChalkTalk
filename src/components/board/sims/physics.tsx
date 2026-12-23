@@ -127,9 +127,11 @@ export const engine: Sim = (s) => {
           </g>
         );
       })}
-      <Label x={px} y={H - 24} size={23} color={c.ink} opacity={0.65}>
-        only the power stroke drives the car
-      </Label>
+      {["only the power stroke", "drives the car"].map((l, i) => (
+        <Label key={l} x={px} y={H - 46 + i * 26} size={24} color={c.ink} opacity={0.65} room={W - px - 14}>
+          {l}
+        </Label>
+      ))}
     </>
   );
 };
@@ -141,7 +143,7 @@ export const lens: Sim = (s) => {
   const { W, H, c, t } = s;
   const axis = 226;
   const x0 = W * 0.47;
-  const f = 112;
+  const f = Math.min(112, (x0 - 46) / 3.1); // even the furthest object stays in the frame
   const tall = 82;
   const away = f * (s.scrub !== null ? 0.5 + s.scrub * 2.6 : s.still ? 2.3 : 2.35 - 0.75 * Math.cos(t * 0.42 + 0.6));
   const image = Math.abs(away - f) < 1 ? 1e5 : (f * away) / (away - f);
@@ -297,7 +299,7 @@ export const projectile: Sim = (s) => {
   const ground = H - 74;
   const x0 = 84;
   const g = 250;
-  const v = Math.sqrt((W - x0 - 74) * g); // so that 45° just fits
+  const v = Math.sqrt(Math.min(W - x0 - 74, 2 * (ground - 34)) * g); // so that 45° just fits across, and straight up just fits in
   const cycle = 4.9;
   const round = s.scrub !== null ? 0 : Math.floor(t / cycle);
   const given = setting(s.items, /(\d+)\s*(?:°|deg)/i);
@@ -368,7 +370,7 @@ export const projectile: Sim = (s) => {
         up and down: gravity changes it
       </Label>
       <Label x={W / 2} y={H - 24} size={25} color={landed ? c.accent : c.ink} anchor="middle" opacity={landed ? 1 : 0.75}>
-        {landed ? `${Math.round(aim)}° goes ${Math.round((vx * flight * 100) / (W - x0 - 74))}% as far as 45°` : "equal steps along the ground, however high it goes"}
+        {landed ? `${Math.round(aim)}° goes ${Math.round(100 * Math.sin(2 * a))}% as far as 45°` : "equal steps along the ground, however high it goes"}
       </Label>
     </>
   );
@@ -378,7 +380,7 @@ export const projectile: Sim = (s) => {
 
 const STATES = [
   { name: "Solid", what: ["held in place,", "only trembling"], water: "ice: below 0 °C" },
-  { name: "Liquid", what: ["close together,", "sliding past each other"], water: "water: 0 to 100 °C" },
+  { name: "Liquid", what: ["close together,", "sliding around"], water: "water: 0 to 100 °C" },
   { name: "Gas", what: ["free and fast,", "far apart"], water: "steam: above 100 °C" },
 ];
 /** Warming up and cooling down again: [seconds, temperature 0..1]. It lingers in each state. */
@@ -481,11 +483,11 @@ export const statesOfMatter: Sim = (s) => {
         {STATES[state].name}
       </Label>
       {STATES[state].what.map((l, i) => (
-        <Label key={l} x={px} y={150 + i * 32} size={28} color={c.ink}>
+        <Label key={l} x={px} y={150 + i * 32} size={28} color={c.ink} room={W - px - 14}>
           {l}
         </Label>
       ))}
-      <Label x={px} y={246} size={25} color={c.ink} opacity={0.7}>
+      <Label x={px} y={246} size={25} color={c.ink} opacity={0.7} room={W - px - 14}>
         {STATES[state].water}
       </Label>
     </>

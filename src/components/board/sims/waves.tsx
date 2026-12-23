@@ -65,7 +65,7 @@ export const soundWaves: Sim = (s) => {
         pressure
       </Label>
       <Arrow from={[W * 0.36, H - 22]} to={[W * 0.36 + 58, H - 22]} color={c.purple} width={4.5} />
-      <Label x={W * 0.36 + 74} y={H - 14} size={26} color={c.purple}>
+      <Label x={W * 0.36 + 74} y={H - 14} size={26} color={c.purple} room={W * 0.64 - 90}>
         {freq > 1.3 ? "shorter waves: a higher note" : freq < 0.8 ? "longer waves: a deeper note" : "the squeeze travels on, 340 metres a second"}
       </Label>
     </>
@@ -149,7 +149,7 @@ export const doubleSlit: Sim = (s) => {
       <Label x={screen + strip / 2} y={30} size={24} color={c.ink} anchor="middle">
         screen
       </Label>
-      <Label x={screen + strip + 88} y={cy + 8} size={24} color={c.orange}>
+      <Label x={screen + strip + 88} y={cy + 8} size={24} color={c.orange} room={W - (screen + strip + 88) - 12}>
         in step: bright
       </Label>
       <Label x={screen + strip + 40} y={cy - 0.5 * RIPPLE * (far / SPLIT) + 5} size={24} color={c.ink} opacity={0.8}>

@@ -335,7 +335,7 @@ describe("animation details", () => {
 
 type P2 = [number, number];
 const act = (a: Partial<Action> & Pick<Action, "id" | "kind">): Action => ({ cue: "x", text: null, items: null, icon: null, at: null, from: null, to: null, target: null, color: null, expr: null, ...a });
-const trailOf = (e: { parts: { type: string }[] }): P2[] => (e.parts.find((p) => p.type === "stroke" && (p as { trail?: P2[] }).trail) as unknown as { trail: P2[] }).trail;
+const trailOf = (e: { parts: { type: string }[] }): P2[] => (e.parts.find((p) => (p as { trail?: P2[] }).trail) as unknown as { trail: P2[] }).trail;
 const translateOf = (s?: string): P2 => {
   const m = s?.match(/^translate\((-?[\d.]+) (-?[\d.]+)\)/);
   return m ? [Number(m[1]), Number(m[2])] : [0, 0];
@@ -456,15 +456,68 @@ describe("arrow routing", () => {
     expect(Math.abs(labelY("o2") - labelY("co2"))).toBeGreaterThan(40);
   });
 
-  it("curves an arrow between elements too close for a straight one, still pointing the right way", () => {
-    const { elements } = layoutScene([box("leaf", 5, 2, 2, 2), box("water", 5, 4, 2, 2), act({ id: "up", kind: "arrow", from: "water", to: "leaf" })]);
-    const leaf = elements.find((e) => e.id === "leaf")!;
+  const between = (r: { x: number; y: number; w: number; h: number }, [x, y]: P2, pad = 0) => x > r.x + pad && x < r.x + r.w - pad && y > r.y + pad && y < r.y + r.h - pad;
+  /** Points along a route, close together. */
+  const along = (route: P2[]) => route.slice(1).flatMap((q, i) => Array.from({ length: 40 }, (_, k): P2 => [route[i][0] + ((q[0] - route[i][0]) * k) / 40, route[i][1] + ((q[1] - route[i][1]) * k) / 40]));
+
+  it.each(["arrow", "stream", "beam", "line"] as const)("lets neighbours give way, so that a(n) %s goes straight across", (kind) => {
+    const made = (k: string, id: string, col: number, row: number, w: number, h: number) => act({ id, kind: k as Action["kind"], text: id, icon: k === "icon" ? "car" : null, at: { col, row, w, h } });
+    for (const first of ["box", "circle", "icon", "note"]) {
+      for (const second of ["box", "circle", "icon", "note"]) {
+        for (const [col, row] of [[7, 2], [5, 4], [3, 2], [5, 0], [6, 4], [4, 0]]) {
+          const { elements } = layoutScene([made(first, "one", 5, 2, 2, 2), made(second, "two", col, row, 2, 2), act({ id: "way", kind, from: "one", to: "two" })]);
+          const [one, two, way] = ["one", "two", "way"].map((id) => elements.find((e) => e.id === id)!);
+          const route = trailOf(way);
+          const name = `${kind} from ${first} to ${second} at ${col},${row}`;
+          expect(route.length, name).toBe(2);
+          expect(Math.hypot(route[1][0] - route[0][0], route[1][1] - route[0][1]), name).toBeGreaterThan(40);
+          expect(along(route).filter((p) => (one.hull ?? [one.bbox]).some((b) => between(b, p, 2))), name).toHaveLength(0);
+          // It may run into the thing it goes to, but not across it.
+          expect(along(route).filter((p) => (two.hull ?? [two.bbox]).some((b) => between(b, p, 50))), name).toHaveLength(0);
+        }
+      }
+    }
+  });
+
+  it("loops around the side on a board that's already drawn, still pointing the right way", () => {
+    const { elements: base } = layoutScene([box("leaf", 5, 2, 3, 1), box("water", 5, 3, 3, 1)]);
+    const { elements } = layoutScene([act({ id: "up", kind: "arrow", from: "water", to: "leaf" })], { base });
+    const leaf = base.find((e) => e.id === "leaf")!;
     const route = trailOf(elements.find((e) => e.id === "up")!);
     expect(route.length).toBeGreaterThan(2);
     const [start, end] = [route[0], route.at(-1)!];
     expect(end[1]).toBeLessThan(start[1]);
     expect(end[1]).toBeGreaterThanOrEqual(leaf.bbox.y);
     expect(end[1]).toBeLessThanOrEqual(leaf.bbox.y + leaf.bbox.h);
+  });
+
+  it("goes around what stands in the way", () => {
+    const { elements } = layoutScene([box("a", 0, 2, 2, 2), box("b", 5, 2, 2, 2), box("c", 10, 2, 2, 2), act({ id: "over", kind: "arrow", from: "a", to: "c" })]);
+    const b = elements.find((e) => e.id === "b")!;
+    const route = trailOf(elements.find((e) => e.id === "over")!);
+    expect(along(route).filter((p) => between(b.bbox, p))).toHaveLength(0);
+    expect(route.every(([x, y]) => x > 0 && x < 1600 && y > 0 && y < 900)).toBe(true);
+  });
+
+  it("ticks beside a box, or on its corner when an arrow leaves there", () => {
+    const tick = act({ id: "ok", kind: "check", target: "a" });
+    const at = (extra: Action[]) => {
+      const { elements } = layoutScene([box("a", 1, 2, 3, 2), box("c", 7, 2, 3, 2), tick, ...extra]);
+      const [a, ok] = ["a", "ok"].map((id) => elements.find((e) => e.id === id)!.bbox);
+      return { beside: ok.x >= a.x + a.w, ok, way: elements.find((e) => e.id === "go") };
+    };
+    expect(at([]).beside).toBe(true);
+    const busy = at([act({ id: "go", kind: "arrow", from: "a", to: "c" })]);
+    expect(busy.beside).toBe(false);
+    expect(along(trailOf(busy.way!)).filter((p) => between(busy.ok, p))).toHaveLength(0);
+  });
+
+  it("puts a connector's words where nothing else is", () => {
+    // Below the arrow is free, above it isn't.
+    const { elements } = layoutScene([box("a", 1, 3, 2, 2), box("b", 8, 3, 2, 2), box("roof", 3, 3, 5, 1), act({ id: "go", kind: "arrow", from: "a", to: "b", text: "carries" })]);
+    const words = elements.find((e) => e.id === "go")!.parts.find((p) => p.type === "text") as { y: number };
+    const roof = elements.find((e) => e.id === "roof")!.bbox;
+    expect(words.y).toBeGreaterThan(roof.y + roof.h);
   });
 });
 

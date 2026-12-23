@@ -384,7 +384,7 @@ export const tectonics: Sim = (s) => {
       <Label x={W * 0.7} y={H - 30} size={26} color="#fff" halo={s.dark ? "#4a1a12" : "#9a3412"}>
         and rises
       </Label>
-      <Label x={W * 0.28} y={52} size={29} color={quake < 1.8 ? c.red : blast > 0.05 ? c.orange : c.ink} anchor="middle">
+      <Label x={W * 0.28} y={52} size={29} color={quake < 1.8 ? c.red : blast > 0.05 ? c.orange : c.ink} anchor="middle" room={W * 0.56 - 24}>
         {quake < 1.8 ? "it sticks, then slips: an earthquake" : blast > 0.05 ? "melted rock breaks out: a volcano" : "one plate dives under the other"}
       </Label>
     </>

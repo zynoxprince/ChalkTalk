@@ -183,7 +183,7 @@ export const chainReaction: Sim = (s) => {
       <Label x={W - 22} y={36} size={28} color={tame ? c.green : c.orange} anchor="end" opacity={done > 3 ? 1 : 0.2}>
         {tame ? "1, 1, 1…" : "16, 32…"}
       </Label>
-      <Label x={W / 2} y={H - 22} size={27} color={tame ? c.green : c.ink} anchor="middle">
+      <Label x={W / 2} y={H - 22} size={27} color={tame ? c.green : c.ink} anchor="middle" room={W - 36}>
         {tame ? "control rods swallow the spare neutrons: steady heat, a power station" : done > 3 ? "after 80 doublings, a whole kilogram has split" : "each split sets off two more"}
       </Label>
     </>

@@ -388,7 +388,7 @@ export const lightClock: Sim = (s) => {
   const moving = bounce(T, tick * slower);
 
   const x0 = W * 0.15;
-  const [from, to] = [W * 0.36, W * 0.94];
+  const [from, to] = [W * 0.36, W - 104];
   const span = to - from;
   const v = speed * light;
   const x1 = v > 1 ? from + ((v * T) % span) : W * 0.6;
@@ -575,12 +575,12 @@ export const rocketStaging: Sim = (s) => {
         <g key={name} opacity={i < done ? 1 : 0.35}>
           <circle cx={n(px + 13)} cy={230 + i * 42} r={13} fill={i < done ? c.green : "none"} stroke={i < done ? c.green : c.ink} strokeWidth={2.6} />
           {i < done && <path d={`M${n(px + 7)} ${230 + i * 42}l5 5l8 -10`} fill="none" stroke="#fff" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" />}
-          <Label x={px + 36} y={239 + i * 42} size={25} color={i === done - 1 && time - at < 2 ? c.green : c.ink}>
+          <Label x={px + 36} y={239 + i * 42} size={25} color={i === done - 1 && time - at < 2 ? c.green : c.ink} room={W - px - 48}>
             {name}
           </Label>
         </g>
       ))}
-      <Label x={px} y={H - 16} size={22} color={c.ink} opacity={0.7}>
+      <Label x={px} y={H - 16} size={22} color={c.ink} opacity={0.7} room={W - px - 12}>
         lighter each time, so faster
       </Label>
     </>
