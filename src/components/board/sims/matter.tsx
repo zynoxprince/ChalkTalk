@@ -24,7 +24,7 @@ export const circuit: Sim = (s) => {
   // The distance they've drifted is the current added up over time.
   const drift = s.scrub !== null || s.still ? amps * t * 62 : Math.max(0, t - 1.1) * 62 * (volts / ohms);
   const count = Math.floor(long / 34);
-  const lever = open ? -26 : -26 * (1 - smooth((t - 1.1) / 0.2));
+  const lever = open ? -26 : s.scrub !== null || s.still ? 0 : -26 * (1 - smooth((t - 1.1) / 0.2));
   const swx = lerp(x0, x1, 0.5);
   const glow = clamp01(power / 16);
   const px = W * 0.7;

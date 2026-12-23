@@ -61,11 +61,11 @@ function Stage({ id, palette }: { id: SimMode | AlgoMode; palette: ThemePalette 
   }, [still]);
 
   const algo = ALGOS.some((s) => s.id === id);
-  const part = { ...BOX, color: INK[info.color], tint: "", wash: "", a: 0, b: 1 };
+  const part = { ...BOX, color: INK[info.color], tint: "", wash: "", items: [], a: 0, b: 1 };
   return (
     <div ref={box} style={{ backgroundColor: palette.bg }} className="relative aspect-[800/440] w-full overflow-hidden">
       <svg viewBox="0 0 800 440" className="block h-full w-full" role="img" aria-label={`Live animation: ${info.label}`}>
-        <LiveSim part={algo ? { ...part, type: "algo", mode: id as AlgoMode, items: [] } : { ...part, type: "sim", mode: id as SimMode }} lp={1} since={t} palette={palette} still={still} uid="preview" />
+        <LiveSim part={algo ? { ...part, type: "algo", mode: id as AlgoMode } : { ...part, type: "sim", mode: id as SimMode }} lp={1} since={t} palette={palette} still={still} uid="preview" />
       </svg>
     </div>
   );

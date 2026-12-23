@@ -2,7 +2,7 @@
 
 import { clamp01, easeOutCubic, smooth } from "@/lib/board/anim";
 import { mulberry32, reflect } from "@/lib/board/random";
-import { Label, lerp, line, mix, n, remember, Spark, TAU, type Pt, type Sim } from "./kit";
+import { dots, Label, lerp, line, mix, n, remember, Spark, TAU, type Pt, type Sim } from "./kit";
 
 const step = (x: number) => 1 / (1 + Math.exp(-x));
 
@@ -333,7 +333,9 @@ const outbreak = remember((w: number, h: number, apart: number) => {
   return { people, caught, ill };
 });
 
-const PERSON = "M-5 -7.5a5 5 0 1 0 10 0a5 5 0 1 0 -10 0ZM-8.5 9Q-8.5 -1.5 0 -1.5Q8.5 -1.5 8.5 9Z";
+const PERSON = "m-5 -7.5a5 5 0 1 0 10 0a5 5 0 1 0 -10 0zm-3.5 16.5q0 -10.5 8.5 -10.5q8.5 0 8.5 10.5z";
+/** A crowd as one shape. */
+const crowd = (at: Pt[]) => at.map(([x, y]) => `M${n(x)} ${n(y)}${PERSON}`).join("");
 
 /** The fewer people each ill person meets, the lower and later the peak. */
 export const epidemic: Sim = (s) => {
@@ -344,31 +346,31 @@ export const epidemic: Sim = (s) => {
   const [bx, by, bw, bh] = [22, 22, Math.round(W * 0.52), H - 44];
   const { people, caught, ill } = outbreak(bw - 32, bh - 36, apart);
   const free = apart ? outbreak(bw - 32, bh - 36, 0).ill : null;
-  const counts = { healthy: 0, ill: 0, better: 0 };
-  for (const at of caught) counts[at > now ? "healthy" : now < at + ILL ? "ill" : "better"]++;
-  const better = s.dark ? "#94a3b8" : "#94a3b8";
+  const groups: Record<"healthy" | "ill" | "better", Pt[]> = { healthy: [], ill: [], better: [] };
+  const fresh: [number, number, number][] = []; // those who have only just caught it
+  people.forEach((p, i) => {
+    const [x, y] = p(now);
+    const since = now - caught[i];
+    const at: Pt = [bx + 16 + x, by + 18 + y];
+    groups[since < 0 ? "healthy" : since < ILL ? "ill" : "better"].push(at);
+    if (since >= 0 && since < 0.5) fresh.push([...at, since]);
+  });
+  const better = "#94a3b8";
   const [gx, gw, top, foot] = [bx + bw + 34, W - bx - bw - 34 - 28, 116, 318];
   const X = (time: number) => gx + (time / RUN) * gw;
   const Y = (k: number) => foot - (k / PEOPLE) * (foot - top) * 1.2;
   const curve = (list: number[], until: number): Pt[] => list.filter((_, i) => i * TICK <= until).map((k, i) => [X(i * TICK), Y(k)]);
   const drawn = curve(ill, now);
   const beds = PEOPLE * 0.3;
-  const over = counts.ill > beds;
+  const over = groups.ill.length > beds;
   return (
     <>
       <rect x={bx} y={by} width={bw} height={bh} rx={14} fill={c.ink} fillOpacity={0.04} stroke={c.ink} strokeOpacity={0.3} strokeWidth={2} />
-      {people.map((p, i) => {
-        const [x, y] = p(now);
-        const since = now - caught[i];
-        const sick = since >= 0 && since < ILL;
-        return (
-          <g key={i} transform={`translate(${n(bx + 16 + x)} ${n(by + 18 + y)})`}>
-            {sick && <circle r={n(12 + 5 * Math.sin(t * 4 + i))} fill={c.red} opacity={0.2} />}
-            {sick && since < 0.5 && !s.still && <circle r={n(10 + since * 40)} fill="none" stroke={c.red} strokeWidth={2.5} opacity={n(1 - since * 2)} />}
-            <path d={PERSON} fill={sick ? c.red : since >= ILL ? better : c.blue} opacity={since >= ILL ? 0.75 : 1} />
-          </g>
-        );
-      })}
+      <path d={dots(groups.ill)} fill="none" stroke={c.red} strokeWidth={n(26 + 7 * Math.sin(t * 4))} strokeLinecap="round" opacity={0.2} />
+      {!s.still && fresh.map(([x, y, since], i) => <circle key={i} cx={n(x)} cy={n(y)} r={n(10 + since * 40)} fill="none" stroke={c.red} strokeWidth={2.5} opacity={n(1 - since * 2)} />)}
+      <path d={crowd(groups.better)} fill={better} opacity={0.75} />
+      <path d={crowd(groups.healthy)} fill={c.blue} />
+      <path d={crowd(groups.ill)} fill={c.red} />
       <Label x={gx + gw / 2} y={56} size={31} color={c.accent} anchor="middle">
         {apart > 2 ? "Keeping apart" : "Meeting as usual"}
       </Label>
@@ -390,13 +392,13 @@ export const epidemic: Sim = (s) => {
       <path d={`M${gx} ${top - 14}V${foot}H${n(gx + gw)}`} fill="none" stroke={c.ink} strokeWidth={3} strokeLinecap="round" opacity={0.6} />
       {(
         [
-          ["healthy", c.blue, counts.healthy],
-          ["ill", c.red, counts.ill],
-          ["recovered", better, counts.better],
+          ["healthy", c.blue, groups.healthy.length],
+          ["ill", c.red, groups.ill.length],
+          ["recovered", better, groups.better.length],
         ] as const
       ).map(([name, color, count], i) => (
         <g key={name} transform={`translate(${n(gx + 10)} ${354 + i * 32})`}>
-          <path d={PERSON} fill={color} />
+          <path d={crowd([[0, 0]])} fill={color} />
           <Label x={22} y={9} size={25} color={c.ink}>
             {name}
           </Label>
@@ -470,7 +472,7 @@ export const immune: Sim = (s) => {
         const [hx, hy] = at(i);
         const [x, y] = [lerp(W + 60, hx, enters), hy];
         const stuck = [0, 1, 2, 3].filter((j) => time >= arrives(i, j)).length;
-        const color = mix("#ef4444", s.dark ? "#94a3b8" : "#94a3b8", stuck / 4);
+        const color = mix("#ef4444", "#94a3b8", stuck / 4);
         const a0 = spin(i);
         const struggle = stuck && stuck < 4 ? Math.sin(t * 30) * 1.6 : 0;
         return (

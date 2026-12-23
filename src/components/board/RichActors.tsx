@@ -3,6 +3,7 @@
 import { clamp01, easeOutCubic, springOut } from "@/lib/board/anim";
 import type { ThemePalette } from "@/lib/board/themes";
 import { EXTRA_RICH_ALIASES, renderExtraActor } from "./RichActorsExtra";
+import { LIFE_ALIASES, renderLifeActor } from "./RichActorsLife";
 
 /**
  * Kurzgesagt-inspired, multi-layered living vector actors rendered in pure
@@ -26,8 +27,6 @@ const RICH_ALIASES: Record<string, string> = {
   brain: "brain",
   rocket: "rocket",
   leaf: "leaf",
-  sprout: "leaf",
-  "tree-deciduous": "leaf",
   cpu: "cpu",
   server: "cpu",
   microchip: "cpu",
@@ -55,7 +54,7 @@ const RICH_ALIASES: Record<string, string> = {
 };
 
 export function hasRichActor(iconName: string | undefined): boolean {
-  return !!iconName && (iconName in RICH_ALIASES || iconName in EXTRA_RICH_ALIASES);
+  return !!iconName && (iconName in RICH_ALIASES || iconName in EXTRA_RICH_ALIASES || iconName in LIFE_ALIASES);
 }
 
 /** Staggered smooth entrance scale for sub-layers (0 -> 1). */
@@ -83,7 +82,7 @@ export interface RichActorProps {
 }
 
 export function RichActor({ name, x, y, size, color, lp, age, still, palette, uid }: RichActorProps) {
-  const actor = RICH_ALIASES[name] ?? EXTRA_RICH_ALIASES[name];
+  const actor = RICH_ALIASES[name] ?? EXTRA_RICH_ALIASES[name] ?? LIFE_ALIASES[name];
   if (!actor || lp <= 0) return null;
   const t = still ? 0 : Math.max(0, age + lp * 0.4);
   const dark = palette.dark;
@@ -92,7 +91,7 @@ export function RichActor({ name, x, y, size, color, lp, age, still, palette, ui
 
   return (
     <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(4)})`}>
-      {name in RICH_ALIASES ? renderActor(actor, { color, lp, t, dark, id, still }) : renderExtraActor(actor, { color, lp, t, dark, id, still })}
+      {name in RICH_ALIASES ? renderActor(actor, { color, lp, t, dark, id, still }) : name in LIFE_ALIASES ? renderLifeActor(actor, { lp, t, dark }) : renderExtraActor(actor, { color, lp, t, dark, id, still })}
     </g>
   );
 }

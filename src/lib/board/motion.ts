@@ -158,7 +158,7 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
         dx += m.center[0] + R * Math.cos(phase) - c[0];
         dy += m.center[1] + R * ky * Math.sin(phase) - c[1];
         // Subtle 3D perspective: slightly larger when swinging across the front, smaller behind.
-        const depth = 1 + 0.075 * Math.sin(phase) * Math.min(1, s / 0.8);
+        const depth = ky < 1 ? 1 + 0.075 * Math.sin(phase) * Math.min(1, s / 0.8) : 1;
         scaleX *= depth;
         scaleY *= depth;
         break;

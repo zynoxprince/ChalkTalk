@@ -80,7 +80,6 @@ export const EXTRA_RICH_ALIASES: Record<string, string> = {
   crown: "trophy",
   medal: "trophy",
   user: "user",
-  users: "user",
   "person-standing": "user",
   music: "music",
   apple: "apple",

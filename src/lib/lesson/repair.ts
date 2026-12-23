@@ -71,7 +71,7 @@ function repairAction(a: Action, narration: string, index: number): Action | nul
       ? a.items
           .map((i) => cap(i, kind === "sketch" ? 200 : kind === "compare" ? 90 : 60))
           .filter((i): i is string => !!i)
-          .slice(0, kind === "sketch" ? 12 : kind === "timeline" ? 7 : 6)
+          .slice(0, kind === "sketch" ? 12 : kind === "algo" ? 8 : kind === "timeline" ? 7 : 6)
       : null,
     icon: a.icon ? (resolveIcon(a.icon) ?? a.icon) : null,
     from: safeRef(a.from),
@@ -121,12 +121,10 @@ function repairAction(a: Action, narration: string, index: number): Action | nul
     case "machine":
     case "solar":
     case "sim":
+    case "algo": // without items it brings its own example
       break;
     case "diagram":
       if (!out.items?.length) out.items = ["Core", "Middle", "Outer"];
-      break;
-    case "algo":
-      if (!out.items?.length) out.items = ["A", "B", "C", "D"];
       break;
     case "spectrum":
       if (!out.items?.length) out.items = ["Low", "Medium", "High"];

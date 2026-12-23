@@ -21,7 +21,8 @@ export const gradientDescent: Sim = (s) => {
   const { W, H, c, t } = s;
   const each = 0.95;
   const run = (STEPS + 1.6) * each;
-  const which = s.scrub !== null ? -1 : Math.floor(t / run) % RATES.length;
+  // Three step sizes in turn, unless it was asked to get it right.
+  const which = s.scrub !== null ? -1 : s.items.some((i) => /right|good/i.test(i)) ? 0 : Math.floor(t / run) % RATES.length;
   const rate = s.scrub !== null ? 0.02 + 0.42 * s.scrub ** 1.6 : s.still ? RATES[0].rate : RATES[which].rate;
   const kind = which >= 0 ? RATES[which] : rate < 0.045 ? RATES[1] : rate > 0.34 ? RATES[2] : RATES[0];
   const clock = s.still ? 3.5 : Math.min(STEPS - 0.001, (t % run) / each);

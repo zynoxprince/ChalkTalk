@@ -44,7 +44,8 @@ const TILT = 23.44;
 /** Earth's axis keeps pointing the same way as it goes round, so each half of the year a different hemisphere leans towards the sun. */
 export const seasons: Sim = (s) => {
   const { W, H, c, t } = s;
-  const year = s.scrub !== null ? Math.min(0.999, s.scrub) : s.still ? 0.47 : (t / 20 + 0.3) % 1;
+  const from = MONTHS.findIndex((m) => s.items.some((i) => i.toLowerCase().startsWith(m.slice(0, 3).toLowerCase())));
+  const year = s.scrub !== null ? Math.min(0.999, s.scrub) : s.still ? 0.47 : (t / 20 + (from < 0 ? 0.3 : from / 12)) % 1;
   // Midwinter (21 December) on the right; anticlockwise, as seen from above the north pole.
   const angle = (year - 0.972) * TAU;
   const [cx, cy, rx, ry] = [W * 0.335, H * 0.5, W * 0.255, H * 0.315];
@@ -57,7 +58,9 @@ export const seasons: Sim = (s) => {
 
   const month = Math.floor(year * 12);
   const season = ["Winter", "Winter", "Spring", "Spring", "Spring", "Summer", "Summer", "Summer", "Autumn", "Autumn", "Autumn", "Winter"][month];
-  const tone = { Winter: c.blue, Spring: c.green, Summer: c.orange, Autumn: c.red }[season]!;
+  const tones: Record<string, string> = { Winter: c.blue, Spring: c.green, Summer: c.orange, Autumn: c.red };
+  const tone = tones[season];
+  const south = { Winter: "Summer", Spring: "Autumn", Summer: "Winter", Autumn: "Spring" }[season]!;
   // Noon and day length at 45° north.
   const declination = -TILT * Math.cos(angle);
   const height = 45 + declination;
@@ -130,17 +133,20 @@ export const seasons: Sim = (s) => {
 
       {/* what it means on the ground */}
       <line x1={n(px - 14)} y1={34} x2={n(px - 14)} y2={H - 34} stroke={c.ink} strokeWidth={1.6} opacity={0.16} />
-      <Label x={px + pw / 2} y={62} size={40} color={tone} anchor="middle">
-        {season}
+      <Label x={px + pw / 2} y={42} size={26} color={c.ink} anchor="middle">
+        {MONTHS[month]}
       </Label>
-      <Label x={px + pw / 2} y={92} size={23} color={c.ink} anchor="middle" opacity={0.7}>
-        in the north · {MONTHS[month]}
+      <Label x={px} y={84} size={24} color={c.ink}>
+        north: <tspan fill={tone} fontSize={32}>{season}</tspan>
+      </Label>
+      <Label x={px} y={116} size={24} color={c.ink}>
+        south: <tspan fill={tones[south]}>{south}</tspan>
       </Label>
       <clipPath id={s.id("sky")}>
-        <rect x={n(px)} y={108} width={n(pw)} height={ground - 108} rx={12} />
+        <rect x={n(px)} y={132} width={n(pw)} height={ground - 132} rx={12} />
       </clipPath>
       <g clipPath={`url(#${s.id("sky")})`}>
-        <rect x={n(px)} y={108} width={n(pw)} height={ground - 108} fill={c.blue} opacity={s.dark ? 0.16 : 0.08} />
+        <rect x={n(px)} y={132} width={n(pw)} height={ground - 132} fill={c.blue} opacity={s.dark ? 0.16 : 0.08} />
         <polygon points={`${n(mid - patch / 2)},${ground} ${n(mid + patch / 2)},${ground} ${n(mid + patch / 2 - back * 1.5)},${ground - 255} ${n(mid - patch / 2 - back * 1.5)},${ground - 255}`} fill={SUN} opacity={0.34} />
         {[-0.5, 0, 0.5].map((k) => (
           <Arrow key={k} from={[mid + k * patch * 0.94 - back, ground - 170]} to={[mid + k * patch * 0.94, ground - 4]} color="#f59e0b" width={3.4} head={11} />
@@ -149,7 +155,7 @@ export const seasons: Sim = (s) => {
       <line x1={n(px)} y1={ground} x2={n(px + pw)} y2={ground} stroke={c.ink} strokeWidth={3.2} strokeLinecap="round" />
       <line x1={n(mid - patch / 2)} y1={ground + 6} x2={n(mid + patch / 2)} y2={ground + 6} stroke="#f59e0b" strokeWidth={7} strokeLinecap="round" />
       <Label x={px + pw / 2} y={ground + 38} size={24} color={c.ink} anchor="middle">
-        noon sun {Math.round(height)}° high
+        north: noon sun {Math.round(height)}° high
       </Label>
       <rect x={n(px)} y={ground + 60} width={n(pw)} height={20} rx={10} fill={NIGHT} opacity={s.dark ? 0.85 : 0.72} />
       <rect x={n(px + (pw * (1 - hours / 24)) / 2)} y={ground + 60} width={n((pw * hours) / 24)} height={20} rx={10} fill={SUN} />
@@ -370,7 +376,7 @@ export const lightClock: Sim = (s) => {
   const [top, bottom] = [112, 330];
   const gap = bottom - top - 24;
   const light = 330; // units per second, in both clocks
-  const T = s.still ? 2.1 : t % 14;
+  const T = s.still ? 5.5 : t % 14;
   const tick = (2 * gap) / light;
 
   /** Where the light is in its up-and-down trip, and how many trips it has made. */
@@ -739,7 +745,7 @@ export const gravityWell: Sim = (s) => {
   const put = (x: number, y: number): Pt => [cx + x * wide * (1 + y * 0.0008), cy + y * 0.46 + deep * dent(Math.hypot(x, y))];
   const R = 20 + 17 * Math.cbrt(mass);
   const starY = put(0, 0)[1] - R * 0.55 - (s.scrub !== null || s.still || since > 0 ? 0 : 340 * (1 - clamp01(t / 0.7) ** 2));
-  const time = s.still ? 3.4 : t;
+  const time = s.still ? 1.6 : t;
   const orbit = (r: number, start: number) => {
     const w = 1.75 * Math.sqrt(mass) * (100 / r) ** 1.5; // Kepler: further out is slower
     return (back: number): Pt => put(r * Math.cos(start - (time - back) * w), r * Math.sin(start - (time - back) * w));
