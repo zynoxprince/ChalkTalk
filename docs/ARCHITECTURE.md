@@ -180,7 +180,17 @@ The recap and quiz are written from the chapters' actual narration (not just the
 
 ## 8. Voice
 
-The narrator is **Gemini TTS** (`google/gemini-3.8-flash-tts`), called through OpenRouter's text-to-speech endpoint (`/api/v1/audio/speech`, see `synthesizeSpeech` in `src/lib/server/openrouter.ts`). It is a true text-to-speech model that reads the script verbatim, with the teacher's tone set by a delivery instruction (`TTS_STYLE`). It returns raw 16-bit PCM at 24 kHz (`audio/pcm;rate=24000`); after trimming silence the server encodes it as 48 kbps mono MP3 with LAME compiled to WebAssembly (`src/lib/server/mp3.ts`, about 60 ms a line), and the browser decodes it with `decodeAudioData`. Because everything goes through OpenRouter, one key covers the lesson model and both voices.
+The narrator is **Gemini TTS** (`google/gemini-3.8-flash-lite-tts`), called through OpenRouter's text-to-speech endpoint (`/api/v1/audio/speech`, see `synthesizeSpeech` in `src/lib/server/openrouter.ts`). It is a true text-to-speech model that reads the script verbatim, with the teacher's tone set by a delivery instruction (`TTS_STYLE`). It returns raw 16-bit PCM at 24 kHz (`audio/pcm;rate=24000`); after trimming silence the server encodes it as 48 kbps mono MP3 with LAME compiled to WebAssembly (`src/lib/server/mp3.ts`, about 60 ms a line), and the browser decodes it with `decodeAudioData`. Because everything goes through OpenRouter, one key covers the lesson model and both voices.
+
+Why Flash Lite and not Flash? It's quicker, and as accurate. Six real lesson lines (4 to 14 seconds of speech), the same voice and direction, three rounds, the two models taking turns to go first:
+
+| | Flash Lite | Flash |
+| --- | --- | --- |
+| Line finished (median) | **2.0 s** | 3.4 s |
+| First audio (median) | **0.6 s** | 3.4 s |
+| Slowest line | **3.0 s** | 4.7 s |
+| Finished first | **18 of 18 pairs** | none |
+| Words read correctly (transcribed and compared, one take per line) | 129 of 129 | 128 of 129 |
 
 If the narrator fails for a line, the backup narrator is an audio-output chat model (`openai/gpt-audio-mini`). It is conversational by nature, so `src/lib/server/tts.ts` makes it behave like a strict TTS:
 

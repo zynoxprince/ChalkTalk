@@ -130,6 +130,7 @@ describe("speech audio parsing", () => {
   it("routes chat audio models and real TTS models differently", () => {
     expect(isChatAudioModel("openai/gpt-audio-mini")).toBe(true);
     expect(isChatAudioModel("openai/gpt-4o-audio-preview")).toBe(true);
+    expect(isChatAudioModel("google/gemini-3.8-flash-lite-tts")).toBe(false);
     expect(isChatAudioModel("google/gemini-3.8-flash-tts")).toBe(false);
     expect(isChatAudioModel("openai/gpt-4o-mini-tts-2025-12-15")).toBe(false);
   });
