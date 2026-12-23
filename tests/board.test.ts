@@ -16,7 +16,7 @@ import { motionTransform } from "@/lib/board/motion";
 import { penState } from "@/lib/board/state";
 import { BOARD_THEMES, resolveThemeColor } from "@/lib/board/themes";
 import { formatStudyNotesMarkdown } from "@/lib/client/exportBoard";
-import { inferBackdropMood } from "@/components/board/LivingDecor";
+import { inferBackdropMood } from "@/lib/board/mood";
 import { detectSfxCues } from "@/lib/player/sfx";
 
 const allReady = (secondsPerSegment = 6) => {

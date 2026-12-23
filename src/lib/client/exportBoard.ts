@@ -1,6 +1,7 @@
 "use client";
 
 import { BOARD_H, BOARD_W } from "@/lib/board/constants";
+import type { ThemePalette } from "@/lib/board/themes";
 import type { Timeline } from "@/lib/board/timeline";
 import type { SessionState } from "./session";
 
@@ -65,52 +66,109 @@ export function exportStudyNotesMd(session: SessionState, timeline: Timeline | n
   }
 }
 
+/** Exports are drawn at twice the board's size, so they stay crisp in slides and on paper. */
+const EXPORT_SCALE = 2;
+
+let fontCss: Promise<string> | null = null;
+
+const toDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+
+/** The page's @font-face rules for the board's fonts, with the font files inlined: an SVG drawn as an image can't load anything. */
+function boardFonts(families: string[]): Promise<string> {
+  fontCss ??= (async () => {
+    const wanted = new Set(families.map((f) => f.trim().replace(/^["']|["']$/g, "")));
+    const rules: string[] = [];
+    for (const sheet of [...document.styleSheets]) {
+      let list: CSSRuleList;
+      try {
+        list = sheet.cssRules;
+      } catch {
+        continue; // a stylesheet from another origin
+      }
+      for (const rule of [...list]) {
+        if (!(rule instanceof CSSFontFaceRule)) continue;
+        const family = rule.style.getPropertyValue("font-family").replace(/^["']|["']$/g, "");
+        const range = rule.style.getPropertyValue("unicode-range");
+        // Basic Latin is what labels are written in; other subsets would only add weight.
+        if (!wanted.has(family) || (range && !/U\+0+-|U\+0000|U\+0-/i.test(range))) continue;
+        const url = /url\(["']?([^"')]+)["']?\)/.exec(rule.style.getPropertyValue("src"))?.[1];
+        if (!url) continue;
+        const data = await fetch(new URL(url, sheet.href ?? location.href)).then((r) => r.blob()).then(toDataUrl);
+        rules.push(`@font-face { font-family: "${family}"; font-weight: ${rule.style.getPropertyValue("font-weight") || "400"}; src: url(${data}) format("woff2"); }`);
+      }
+    }
+    return rules.join("\n");
+  })().catch(() => {
+    fontCss = null;
+    return "";
+  });
+  return fontCss;
+}
+
+/** The board's surface, which isn't part of the drawing (see Backdrop.tsx). */
+function paintSurface(ctx: CanvasRenderingContext2D, palette: ThemePalette) {
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, BOARD_W, BOARD_H);
+  ctx.fillStyle = palette.dot;
+  for (let x = 20; x < BOARD_W; x += 40)
+    for (let y = 20; y < BOARD_H; y += 40) {
+      ctx.beginPath();
+      ctx.arc(x, y, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+}
+
 /**
- * Exports the currently rendered ChalkTalk SVG whiteboard to a crisp 1600x900 PNG download.
- * Pure client-side zero-dependency SVG -> Canvas rasterization.
+ * Saves the whole board as a PNG (3200×1800), whatever the camera is looking at.
+ * Runs entirely in the browser: the live SVG is copied, given its fonts, and
+ * drawn onto a canvas.
  */
-export async function exportBoardPng(svgEl: SVGSVGElement | null, title: string, fallbackBg = "#faf8f4"): Promise<boolean> {
+export async function exportBoardPng(svgEl: SVGSVGElement | null, title: string, palette: ThemePalette): Promise<boolean> {
   if (!svgEl || typeof document === "undefined") return false;
   try {
     const clone = svgEl.cloneNode(true) as SVGSVGElement;
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    clone.setAttribute("width", String(BOARD_W));
-    clone.setAttribute("height", String(BOARD_H));
+    clone.setAttribute("width", String(BOARD_W * EXPORT_SCALE));
+    clone.setAttribute("height", String(BOARD_H * EXPORT_SCALE));
+    clone.setAttribute("viewBox", `0 0 ${BOARD_W} ${BOARD_H}`);
+    clone.removeAttribute("style");
+    // Click areas and on-screen extras aren't part of the drawing; the title may have faded for a close-up.
+    clone.querySelectorAll(".board-el-hit, [data-screen]").forEach((n) => n.remove());
+    clone.querySelectorAll("[data-title]").forEach((n) => n.removeAttribute("opacity"));
 
-    // Inline computed font family for `.board-text` so standalone SVG renders crisp typography.
+    const sample = svgEl.querySelector(".board-text");
+    const family = sample ? getComputedStyle(sample).fontFamily : "cursive";
     const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
-    const bodyFont = getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
-    style.textContent = `.board-text { font-family: "Caveat", "Comic Sans MS", ${bodyFont}; }`;
+    style.textContent = `${await boardFonts(family.split(","))}\n.board-text { font-family: ${family}; letter-spacing: 0.01em; }`;
     clone.insertBefore(style, clone.firstChild);
 
-    const xml = new XMLSerializer().serializeToString(clone);
-    const svgBlob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(svgBlob);
-
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml;charset=utf-8" }));
     try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const im = new Image();
-        im.onload = () => resolve(im);
-        im.onerror = (err) => reject(err);
-        im.src = url;
-      });
+      const img = new Image();
+      img.src = url;
+      await img.decode();
       const canvas = document.createElement("canvas");
-      canvas.width = BOARD_W;
-      canvas.height = BOARD_H;
+      canvas.width = BOARD_W * EXPORT_SCALE;
+      canvas.height = BOARD_H * EXPORT_SCALE;
       const ctx = canvas.getContext("2d");
       if (!ctx) return false;
-      ctx.fillStyle = fallbackBg;
-      ctx.fillRect(0, 0, BOARD_W, BOARD_H);
+      ctx.scale(EXPORT_SCALE, EXPORT_SCALE);
+      paintSurface(ctx, palette);
       ctx.drawImage(img, 0, 0, BOARD_W, BOARD_H);
 
-      const pngUrl = canvas.toDataURL("image/png");
       const slug = (title || "chalktalk-board")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "")
         .slice(0, 48);
       const a = document.createElement("a");
-      a.href = pngUrl;
+      a.href = canvas.toDataURL("image/png");
       a.download = `${slug || "chalktalk-board"}.png`;
       document.body.appendChild(a);
       a.click();

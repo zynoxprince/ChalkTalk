@@ -5,11 +5,11 @@ import { BoardStage, type StageMode } from "./BoardStage";
 import { ExploreBar } from "./ExploreBar";
 import { SidePanel, type ChatMessage, type PanelTab } from "./SidePanel";
 import { Logo } from "./Logo";
-import { Captions } from "@/components/player/Captions";
+import { LiveCaptions } from "@/components/player/Captions";
 import { Controls, fmt, nextRate } from "@/components/player/Controls";
 import { Icon } from "@/components/ui/Icon";
-import { DEFAULT_EXPLORE, detectExploreCapabilities, type ExploreOverrides } from "@/lib/board/explore";
-import { frameAt } from "@/lib/board/state";
+import { DEFAULT_EXPLORE, detectExploreCapabilities, NO_EXPLORE, type ExploreOverrides } from "@/lib/board/explore";
+import { frameAt, sceneIndexAt } from "@/lib/board/state";
 import { BOARD_THEMES, THEME_ORDER, type BoardTheme } from "@/lib/board/themes";
 import type { TimedElement, Timeline } from "@/lib/board/timeline";
 import { exportBoardPng } from "@/lib/client/exportBoard";
@@ -17,7 +17,7 @@ import { playAnswer, postJson, type AnswerPlayback, type LessonSession, type Ses
 import type { AnswerMode, Scene } from "@/lib/lesson/schema";
 import { PLAYBACK_RATES } from "@/lib/player/player";
 import { detectSfxCues, MotionSfx } from "@/lib/player/sfx";
-import { usePlayback } from "@/lib/player/usePlayback";
+import { usePlayerClock, usePlayerStatus, usePlayhead } from "@/lib/player/usePlayback";
 
 interface AnswerResponse {
   reply: string;
@@ -54,7 +54,9 @@ export function LessonView({
   onNewLesson: (topic: string) => void;
 }) {
   const s = useSessionState(session);
-  const main = usePlayback(session.player);
+  // Nothing here may follow the moving time: the board, captions, seek bar and panel subscribe to that themselves.
+  const main = usePlayerStatus(session.player);
+  usePlayerClock(session.player);
   const [captions, setCaptions] = useState(true);
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -67,10 +69,12 @@ export function LessonView({
   const [helpOpen, setHelpOpen] = useState(false);
   const [exploreOpen, setExploreOpen] = useState(false);
   const [exploreRunning, setExploreRunning] = useState(true);
+  const [exploreSession, setExploreSession] = useState(0);
   const [explore, setExplore] = useState<ExploreOverrides>(DEFAULT_EXPLORE);
   const [copiedLink, setCopiedLink] = useState(false);
   const [savedPng, setSavedPng] = useState(false);
-  const ans = usePlayback(answer?.playback.player ?? null);
+  const ans = usePlayerStatus(answer?.playback.player ?? null);
+  usePlayerClock(answer?.playback.player ?? null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const boardSvgRef = useRef<SVGSVGElement | null>(null);
@@ -78,21 +82,22 @@ export function LessonView({
   const history = useRef<{ q: string; a: string }[]>([]);
   const counter = useRef(0);
   const sfxRef = useRef<MotionSfx | null>(null);
-  const prevSfxTime = useRef(0);
 
-  // Subtle procedural motion SFX synced to visual timeline events.
+  // Subtle procedural motion sounds, as the playhead crosses events on the board.
+  const soundPlayer = answer && answerTl ? answer.playback.player : session.player;
+  const soundTimeline = answer && answerTl ? answerTl : s.timeline;
   useEffect(() => {
-    if (!sfxRef.current) sfxRef.current = new MotionSfx(() => session.audioContext);
-    const activePlay = answer && answerTl ? ans.state === "playing" : main.state === "playing";
-    const tNow = answer && answerTl ? ans.time : main.time;
-    const tlNow = answer && answerTl ? answerTl : s.timeline;
-    const muted = answer && answerTl ? ans.muted : main.muted;
-    const prev = prevSfxTime.current;
-    prevSfxTime.current = tNow;
-    if (!sfxEnabled || muted || !activePlay || !tlNow) return;
-    const cues = detectSfxCues(tlNow, prev, tNow);
-    for (const cue of cues) sfxRef.current.play(cue);
-  }, [session, s.timeline, answer, answerTl, main.time, main.state, main.muted, ans.time, ans.state, ans.muted, sfxEnabled]);
+    const sfx = (sfxRef.current ??= new MotionSfx(() => session.audioContext));
+    if (!sfxEnabled || !soundTimeline) return;
+    let from = soundPlayer.getSnapshot().time;
+    return soundPlayer.subscribe(() => {
+      const { time, state, muted } = soundPlayer.getSnapshot();
+      const prev = from;
+      from = time;
+      if (state !== "playing" || muted) return;
+      for (const cue of detectSfxCues(soundTimeline, prev, time)) sfx.play(cue);
+    });
+  }, [session, soundPlayer, soundTimeline, sfxEnabled]);
 
   // Always dispose any playing answer audio & in-flight TTS fetches on unmount.
   useEffect(() => {
@@ -114,43 +119,43 @@ export function LessonView({
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
 
-  // Live 60fps simulation clock while user explores a paused board in Sandbox mode!
-  useEffect(() => {
-    if (!exploreOpen || !exploreRunning || main.state === "playing") return;
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-      last = now;
-      setExplore((cur) => ({ ...cur, liveOffset: cur.liveOffset + dt }));
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [exploreOpen, exploreRunning, main.state]);
-
   const tl = s.timeline;
   const answering = !!answer && !!answerTl;
   const activeTl = answering ? answerTl : tl;
-  const activeTime = answering ? ans.time : main.time;
-  const frame = useMemo(() => (activeTl ? frameAt(activeTl, activeTime) : null), [activeTl, activeTime]);
-  const exploreCapabilities = useMemo(() => detectExploreCapabilities(frame?.items.map((it) => it.el) ?? []), [frame]);
-  const activeExplore = exploreOpen && !answering && main.state !== "playing" ? explore : undefined;
+  // What could be explored on the board as it stands; only offered while the lesson is parked.
+  const parkedAt = main.parkedAt;
+  const exploreCapabilities = useMemo(
+    () => (tl && parkedAt !== null && !answering ? detectExploreCapabilities(frameAt(tl, parkedAt).items.map((it) => it.el)) : NO_EXPLORE),
+    [tl, parkedAt, answering],
+  );
+  const exploring = exploreOpen && !answering && main.state !== "playing";
+  const exploreMode = useMemo(
+    () => (exploring ? { overrides: explore, running: exploreRunning, session: exploreSession } : null),
+    [exploring, explore, exploreRunning, exploreSession],
+  );
+  const sceneTitle = usePlayhead(session.player, (t) => tl?.scenes[sceneIndexAt(tl, t)]?.title ?? "");
+
+  const resetExplore = () => {
+    setExplore(DEFAULT_EXPLORE);
+    setExploreSession((n) => n + 1);
+  };
 
   const openExplore = () => {
-    if (!exploreCapabilities.available || answering) return;
+    if (!tl || answering) return;
     session.player.pause();
+    if (!detectExploreCapabilities(frameAt(tl, session.player.time()).items.map((it) => it.el)).available) return;
+    resetExplore();
     setExploreOpen(true);
     setExploreRunning(true);
   };
 
   const closeExplore = () => {
     setExploreOpen(false);
-    setExplore(DEFAULT_EXPLORE);
+    resetExplore();
   };
 
   const handleSavePng = async () => {
-    const ok = await exportBoardPng(boardSvgRef.current, s.title || s.topic, BOARD_THEMES[theme]?.bg);
+    const ok = await exportBoardPng(boardSvgRef.current, s.title || s.topic, BOARD_THEMES[theme]);
     if (ok) {
       setSavedPng(true);
       setTimeout(() => setSavedPng(false), 1800);
@@ -171,6 +176,7 @@ export function LessonView({
     }
   };
 
+  const stageAnswer = useMemo(() => (answer && answerTl ? { timeline: answerTl, player: answer.playback.player, askedAt: answer.resumeAt } : null), [answer, answerTl]);
   const mode: StageMode =
     s.phase === "planning"
       ? { kind: "planning", topic: s.topic }
@@ -435,7 +441,7 @@ export function LessonView({
           type="button"
           onClick={handleSavePng}
           disabled={!tl}
-          title="Save current board as 1600×900 PNG"
+          title="Save this board as a picture (PNG)"
           aria-label="Save board snapshot as PNG"
           className="hidden shrink-0 items-center gap-1 rounded-full border border-black/10 bg-white px-2.5 py-1.5 text-xs font-medium text-ink/75 transition hover:bg-black/5 active:scale-95 disabled:opacity-40 md:flex"
         >
@@ -480,8 +486,8 @@ export function LessonView({
               <div className="mb-1 flex shrink-0 items-center justify-between gap-2 px-1 text-white/90">
                 <div className="flex min-w-0 items-center gap-2">
                   <p className="truncate text-sm font-semibold">{s.title || s.topic}</p>
-                  {frame?.scene?.title && frame.scene.title !== (s.title || s.topic) && (
-                    <span className="hidden truncate rounded-full bg-white/10 px-2.5 py-0.5 text-xs text-white/75 sm:inline">{frame.scene.title}</span>
+                  {sceneTitle && sceneTitle !== (s.title || s.topic) && (
+                    <span className="hidden truncate rounded-full bg-white/10 px-2.5 py-0.5 text-xs text-white/75 sm:inline">{sceneTitle}</span>
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -512,17 +518,14 @@ export function LessonView({
               <BoardStage
                 mode={mode}
                 timeline={tl}
-                time={answering ? answer!.resumeAt : main.time}
-                precomputedFrame={!answering ? frame : undefined}
+                player={session.player}
                 state={main.state}
-                overlay={answering && answerTl ? { timeline: answerTl, time: ans.time } : null}
-                answerTimeline={answerTl}
-                answerTime={ans.time}
+                parkedAt={parkedAt}
+                answer={stageAnswer}
                 focusedId={pointedAt?.id ?? null}
                 theme={theme}
                 fullscreen={fullscreen}
-                explore={activeExplore}
-                exploreOpen={exploreOpen && !answering && main.state !== "playing"}
+                explore={exploreMode}
                 exploreCapabilities={exploreCapabilities}
                 onToggleExplore={openExplore}
                 svgRef={boardSvgRef}
@@ -551,7 +554,7 @@ export function LessonView({
               />
             </div>
 
-            {exploreOpen && !answering && main.state !== "playing" && exploreCapabilities.available && (
+            {exploring && exploreCapabilities.available && (
               <ExploreBar
                 capabilities={exploreCapabilities}
                 value={explore}
@@ -559,15 +562,15 @@ export function LessonView({
                 darkSurface={fullscreen}
                 onChange={setExplore}
                 onToggleRunning={() => setExploreRunning((r) => !r)}
-                onReset={() => setExplore(DEFAULT_EXPLORE)}
+                onReset={resetExplore}
                 onClose={closeExplore}
               />
             )}
 
             {captions && (
-              <Captions
-                segment={frame?.segment ?? null}
-                wordIndex={frame?.wordIndex ?? -1}
+              <LiveCaptions
+                player={controls}
+                timeline={activeTl}
                 variant={fullscreen ? "overlay" : "inline"}
                 className={fullscreen ? "mt-1.5 shrink-0" : "px-1 sm:px-2"}
               />
@@ -581,8 +584,8 @@ export function LessonView({
               }
             >
               <Controls
+                player={controls}
                 state={snap.state}
-                time={snap.time}
                 duration={answering ? (answerTl?.duration ?? 0) : (tl?.duration ?? 0)}
                 readyUntil={answering ? (answerTl?.readyUntil ?? 0) : (tl?.readyUntil ?? 0)}
                 complete={answering ? !!answerTl?.complete : !!tl?.complete}
@@ -636,7 +639,7 @@ export function LessonView({
             session={s}
             messages={thread}
             timeline={tl}
-            time={main.time}
+            player={session.player}
             pointedAt={pointedAt}
             busy={busy}
             tab={panelTab}

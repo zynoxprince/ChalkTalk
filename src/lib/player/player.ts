@@ -1,10 +1,12 @@
 import type { Timeline } from "@/lib/board/timeline";
+import { SteadyClock } from "./clock";
 import type { Narrator } from "./narrator";
 
 /**
  * Lesson playback state machine. The board never runs on timers: it reads
- * `time()` every frame, and time comes from the audio hardware clock, so
- * pause, seek, speed changes, restart and background tabs can't drift out of sync.
+ * `time()` every frame, and time comes from the audio hardware clock (evened out
+ * between its coarse ticks, see clock.ts), so pause, seek, speed changes, restart
+ * and background tabs can't drift out of sync.
  *
  *   idle ─play→ playing ⇄ paused
  *                 │  ↑
@@ -25,6 +27,17 @@ export interface PlayerSnapshot {
   readyUntil: number;
   rate: number;
   muted: boolean;
+}
+
+/** Everything about playback except the moving time, so the interface can render it without re-rendering every frame. */
+export interface PlayerStatus {
+  state: PlayerState;
+  duration: number;
+  readyUntil: number;
+  rate: number;
+  muted: boolean;
+  /** Where playback stands while it isn't moving (idle, paused, buffering, ended); null while playing. */
+  parkedAt: number | null;
 }
 
 /** The slice of the Web Audio API the player needs (also implemented by tests). */
@@ -60,6 +73,8 @@ export class LessonPlayer {
   private anchorClock = 0;
   private listeners = new Set<() => void>();
   private snapshot: PlayerSnapshot = { state: "idle", time: 0, duration: 0, readyUntil: 0, rate: 1, muted: false };
+  private status: PlayerStatus = { state: "idle", duration: 0, readyUntil: 0, rate: 1, muted: false, parkedAt: 0 };
+  private steady = new SteadyClock();
   private ctx: AudioOut | null;
   private gain: GainNode | null = null;
   private wall: () => number;
@@ -124,10 +139,15 @@ export class LessonPlayer {
     return this._muted;
   }
 
-  /** Lesson time the listener is hearing now (audio output lags the clock by its latency). */
-  time(): number {
+  /**
+   * Lesson time the listener is hearing (audio output lags the clock by its
+   * latency), at `at`: now, or the timestamp of the frame being drawn.
+   */
+  time(at?: number): number {
     if (this._state !== "playing") return this.anchorT;
-    const t = this.emitTime() - this.latency() * this._rate;
+    const now = this.wall();
+    const clock = this.usingAudioClock && this.ctx ? this.steady.read(this.ctx.currentTime, now, at) : (at ?? now);
+    const t = this.anchorT + (clock - this.anchorClock - this.latency()) * this._rate;
     return Math.max(this.anchorT, Math.min(t, this.duration));
   }
 
@@ -256,12 +276,16 @@ export class LessonPlayer {
     if (this._state !== "playing") this.play();
   }
 
-  /** Call every animation frame while playing: detects buffering and the end. */
-  tick() {
+  /**
+   * Call every animation frame while playing: detects buffering and the end.
+   * `frame` is the frame's own timestamp in seconds; frames are evenly spaced
+   * even when the code drawing them runs a little early or late.
+   */
+  tick(frame?: number) {
     if (!this.tl) return;
     if (this._state === "playing") this.narrate();
     if (this._state === "playing") {
-      const t = this.time();
+      const t = this.time(frame);
       if (t >= this.duration - 0.01 && this.tl.complete) {
         this.anchorT = this.duration;
         this.stopAll();
@@ -272,7 +296,7 @@ export class LessonPlayer {
         this._state = "buffering";
       }
     }
-    this.update();
+    this.update(frame);
   }
 
   dispose() {
@@ -323,15 +347,20 @@ export class LessonPlayer {
 
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
   };
 
   getSnapshot = (): PlayerSnapshot => this.snapshot;
 
-  private update() {
+  /** The same object until something other than the moving time changes. */
+  getStatus = (): PlayerStatus => this.status;
+
+  private update(frame?: number) {
     const next: PlayerSnapshot = {
       state: this._state,
-      time: this.time(),
+      time: this.time(frame),
       duration: this.duration,
       readyUntil: this.tl?.readyUntil ?? 0,
       rate: this._rate,
@@ -347,6 +376,19 @@ export class LessonPlayer {
       s.muted !== next.muted
     ) {
       this.snapshot = next;
+      const { time, ...rest } = next;
+      const parkedAt = next.state === "playing" ? null : time;
+      const was = this.status;
+      if (
+        was.state !== rest.state ||
+        was.duration !== rest.duration ||
+        was.readyUntil !== rest.readyUntil ||
+        was.rate !== rest.rate ||
+        was.muted !== rest.muted ||
+        was.parkedAt !== parkedAt
+      ) {
+        this.status = { ...rest, parkedAt };
+      }
       this.listeners.forEach((l) => l());
     }
   }
@@ -360,6 +402,7 @@ export class LessonPlayer {
 
   private startClock() {
     this.usingAudioClock = !!this.ctx && this.ctx.state === "running";
+    this.steady.reset();
     this.anchorClock = this.clock();
     this._state = "playing";
     this.stopAll();

@@ -35,6 +35,8 @@ export interface ExploreCapabilities {
   hasSolarVanish: boolean;
 }
 
+export const NO_EXPLORE: ExploreCapabilities = { available: false, label: "", hasFrequency: false, scrubLabel: null, hasSolarVanish: false };
+
 const SCRUBBABLE_SIMS: Record<string, string> = {
   grid_warp: "Transform",
   supply_demand: "Demand shift",

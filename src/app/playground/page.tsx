@@ -2,24 +2,27 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Board } from "@/components/board/Board";
+import { LiveBoard } from "@/components/board/LiveBoard";
 import { ExploreBar } from "@/components/app/ExploreBar";
-import { Captions } from "@/components/player/Captions";
+import { LiveCaptions } from "@/components/player/Captions";
 import { Controls, nextRate } from "@/components/player/Controls";
 import { Logo } from "@/components/app/Logo";
 import { Icon } from "@/components/ui/Icon";
-import { DEFAULT_EXPLORE, detectExploreCapabilities, type ExploreOverrides } from "@/lib/board/explore";
+import { DEFAULT_EXPLORE, detectExploreCapabilities, NO_EXPLORE, type ExploreOverrides } from "@/lib/board/explore";
 import { exportBoardPng } from "@/lib/client/exportBoard";
 import { FIXTURE_SCENES } from "@/lib/lesson/fixture";
 import type { Action, Scene } from "@/lib/lesson/schema";
 import type { SavedLesson } from "@/lib/lesson/saved";
 import { compileTimeline, estimateDuration, type AudioInfo } from "@/lib/board/timeline";
-import { frameAt } from "@/lib/board/state";
+import { frameAt, sceneIndexAt } from "@/lib/board/state";
 import { BOARD_THEMES, THEME_ORDER, type BoardTheme } from "@/lib/board/themes";
 import { LessonPlayer } from "@/lib/player/player";
-import { usePlayback } from "@/lib/player/usePlayback";
+import { usePlayerClock, usePlayerStatus, usePlayhead } from "@/lib/player/usePlayback";
 
 const noopSubscribe = () => () => {};
+
+/** The Lab shows each simulation's board at this moment (fully drawn); from there it runs on its own clock. */
+const LAB_TIME = 6.2;
 
 function labAction(partial: Partial<Action> & { id: string; kind: Action["kind"] }): Action {
   return {
@@ -96,6 +99,7 @@ export default function Playground() {
   const [theme, setTheme] = useState<BoardTheme>("slate");
   const [explore, setExplore] = useState<ExploreOverrides>(DEFAULT_EXPLORE);
   const [exploreRunning, setExploreRunning] = useState(true);
+  const [exploreSession, setExploreSession] = useState(0);
   const [savedPng, setSavedPng] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -170,7 +174,7 @@ export default function Playground() {
     player.setTimeline(timeline);
     if (studioMode === "lab") {
       player.pause();
-      player.seek(6.2);
+      player.seek(LAB_TIME);
     } else if (frozen !== null) {
       player.seek(frozen);
     }
@@ -178,25 +182,24 @@ export default function Playground() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [player, timeline, studioMode]);
 
-  // Live 60fps clock for Interactive Lab mode!
-  useEffect(() => {
-    if (studioMode !== "lab" || !exploreRunning) return;
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-      last = now;
-      setExplore((cur) => ({ ...cur, liveOffset: cur.liveOffset + dt }));
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [studioMode, exploreRunning]);
-
-  const snap = usePlayback(player);
-  const time = studioMode === "lab" ? 6.2 : (frozen ?? snap.time);
-  const frame = frameAt(timeline, time);
-  const exploreCapabilities = useMemo(() => detectExploreCapabilities(frame.items.map((it) => it.el)), [frame]);
+  const status = usePlayerStatus(player);
+  usePlayerClock(player);
+  const sceneId = usePlayhead(player, (t) => timeline.scenes[sceneIndexAt(timeline, frozen ?? t)]?.id ?? null);
+  const inLab = studioMode === "lab";
+  const exploreCapabilities = useMemo(
+    () => (inLab ? detectExploreCapabilities(frameAt(timeline, LAB_TIME).items.map((it) => it.el)) : NO_EXPLORE),
+    [inLab, timeline],
+  );
+  const exploreMode = useMemo(
+    () => (inLab ? { overrides: explore, running: exploreRunning, session: exploreSession } : null),
+    [inLab, explore, exploreRunning, exploreSession],
+  );
+  /** Start a simulation over, with its controls back at their defaults. */
+  const restartExplore = () => {
+    setExplore(DEFAULT_EXPLORE);
+    setExploreRunning(true);
+    setExploreSession((n) => n + 1);
+  };
 
   // Keyboard support in Lab mode (Escape exits fullscreen, F toggles fullscreen, Left/Right step through presets).
   useEffect(() => {
@@ -211,8 +214,7 @@ export default function Playground() {
         const next = visiblePresets[(Math.max(0, idx) + step + visiblePresets.length) % visiblePresets.length];
         if (next) {
           setLabId(next.id);
-          setExplore(DEFAULT_EXPLORE);
-          setExploreRunning(true);
+          restartExplore();
         }
       }
     };
@@ -227,7 +229,8 @@ export default function Playground() {
   const cycleTheme = () => setTheme((prev) => THEME_ORDER[(THEME_ORDER.indexOf(prev) + 1) % THEME_ORDER.length]);
 
   const handleSavePng = async () => {
-    const ok = await exportBoardPng(svgRef.current, frame.scene?.title ?? "chalktalk-studio", BOARD_THEMES[theme]?.bg);
+    const title = timeline.scenes.find((sc) => sc.id === sceneId)?.title;
+    const ok = await exportBoardPng(svgRef.current, title ?? "chalktalk-studio", BOARD_THEMES[theme]);
     if (ok) {
       setSavedPng(true);
       setTimeout(() => setSavedPng(false), 1800);
@@ -256,8 +259,7 @@ export default function Playground() {
               type="button"
               onClick={() => {
                 setStudioMode("lab");
-                setExplore(DEFAULT_EXPLORE);
-                setExploreRunning(true);
+                restartExplore();
               }}
               className={`flex items-center gap-1 rounded-full px-3 py-1 transition ${studioMode === "lab" ? "bg-accent text-white shadow-xs" : "text-ink/70 hover:text-ink"}`}
             >
@@ -311,7 +313,7 @@ export default function Playground() {
       {studioMode === "movie" ? (
         <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
           {timeline.scenes.map((sc) => {
-            const active = frame.scene?.id === sc.id;
+            const active = sceneId === sc.id;
             return (
               <button
                 key={sc.id}
@@ -348,8 +350,7 @@ export default function Playground() {
                     const nextList = cat === "All" ? LAB_PRESETS : LAB_PRESETS.filter((p) => p.category === cat);
                     if (nextList.length && !nextList.some((p) => p.id === labId)) {
                       setLabId(nextList[0].id);
-                      setExplore(DEFAULT_EXPLORE);
-                      setExploreRunning(true);
+                      restartExplore();
                     }
                   }}
                   className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
@@ -372,8 +373,7 @@ export default function Playground() {
                   type="button"
                   onClick={() => {
                     setLabId(pr.id);
-                    setExplore(DEFAULT_EXPLORE);
-                    setExploreRunning(true);
+                    restartExplore();
                   }}
                   className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
                     active ? "bg-accent text-white shadow-xs" : "border border-black/10 bg-white/85 text-ink/75 hover:border-accent hover:text-accent"
@@ -413,8 +413,7 @@ export default function Playground() {
                     const prev = visiblePresets[(Math.max(0, idx) - 1 + visiblePresets.length) % visiblePresets.length];
                     if (prev) {
                       setLabId(prev.id);
-                      setExplore(DEFAULT_EXPLORE);
-                      setExploreRunning(true);
+                      restartExplore();
                     }
                   }}
                   className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white/80 hover:bg-white/15 hover:text-white"
@@ -429,8 +428,7 @@ export default function Playground() {
                     const next = visiblePresets[(Math.max(0, idx) + 1) % visiblePresets.length];
                     if (next) {
                       setLabId(next.id);
-                      setExplore(DEFAULT_EXPLORE);
-                      setExploreRunning(true);
+                      restartExplore();
                     }
                   }}
                   className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white/80 hover:bg-white/15 hover:text-white"
@@ -463,13 +461,13 @@ export default function Playground() {
               : "overflow-hidden rounded-2xl border border-black/10 shadow-sm"
           }
         >
-          <Board
+          <LiveBoard
             timeline={timeline}
-            time={time}
-            precomputedFrame={frame}
+            player={player}
+            frozenAt={inLab ? LAB_TIME : frozen}
             theme={theme}
             camera={studioMode === "movie"}
-            explore={studioMode === "lab" ? explore : undefined}
+            explore={exploreMode}
             svgRef={svgRef}
             interactive
             onAsk={(el) => alert(`Ask about: ${el.label}`)}
@@ -485,7 +483,7 @@ export default function Playground() {
             darkSurface={labFullscreen}
             onChange={setExplore}
             onToggleRunning={() => setExploreRunning((r) => !r)}
-            onReset={() => setExplore(DEFAULT_EXPLORE)}
+            onReset={restartExplore}
             onClose={() => {
               setLabFullscreen(false);
               setStudioMode("movie");
@@ -494,18 +492,18 @@ export default function Playground() {
         )}
       </div>
 
-      {studioMode === "movie" && captions && <Captions segment={frame.segment} wordIndex={frame.wordIndex} />}
+      {studioMode === "movie" && captions && <LiveCaptions player={player} timeline={timeline} />}
       {studioMode === "movie" && (
         <div className="rounded-2xl border border-black/10 bg-white/90 px-3 py-2 shadow-sm">
           <Controls
-            state={snap.state}
-            time={time}
+            player={player}
+            state={status.state}
             duration={timeline.duration}
             readyUntil={timeline.readyUntil}
             complete={timeline.complete}
             chapters={chapters}
             captions={captions}
-            rate={snap.rate}
+            rate={status.rate}
             theme={theme}
             onToggle={() => {
               setFrozen(null);
@@ -520,7 +518,7 @@ export default function Playground() {
               player.seek(t);
             }}
             onCaptions={() => setCaptions((c) => !c)}
-            onCycleRate={() => player.setPlaybackRate(nextRate(snap.rate))}
+            onCycleRate={() => player.setPlaybackRate(nextRate(status.rate))}
             onCycleTheme={cycleTheme}
           />
         </div>

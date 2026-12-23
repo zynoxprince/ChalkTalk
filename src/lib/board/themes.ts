@@ -1,4 +1,4 @@
-import { BOARD_BG, HATCH, INK, MARKER_YELLOW, NOTE_FILL, NOTE_STROKE, WASH } from "./constants";
+import { BOARD_BG, HATCH, INK, MARKER_YELLOW, NOTE_FILL, NOTE_STROKE, SHADOW, WASH } from "./constants";
 
 export type BoardTheme = "paper" | "chalkboard" | "slate";
 
@@ -9,6 +9,8 @@ export interface ThemePalette {
   bg: string;
   dot: string;
   vignette: string;
+  /** CSS gradients that give the surface its material: light on paper, wiped chalk, a studio glow. */
+  texture: string[];
   map: Record<string, string>;
 }
 
@@ -35,6 +37,7 @@ const CHALK_MAP: Record<string, string> = {
   [NOTE_FILL]: "#3d361d",
   [NOTE_STROKE]: "#f59e0b",
   [MARKER_YELLOW]: "#eab308",
+  [SHADOW]: "rgba(0, 0, 0, 0.34)",
 };
 
 const SLATE_MAP: Record<string, string> = {
@@ -60,6 +63,7 @@ const SLATE_MAP: Record<string, string> = {
   [NOTE_FILL]: "#2d2817",
   [NOTE_STROKE]: "#f59e0b",
   [MARKER_YELLOW]: "#facc15",
+  [SHADOW]: "rgba(0, 0, 0, 0.42)",
 };
 
 export const BOARD_THEMES: Record<BoardTheme, ThemePalette> = {
@@ -69,7 +73,8 @@ export const BOARD_THEMES: Record<BoardTheme, ThemePalette> = {
     dark: false,
     bg: BOARD_BG,
     dot: "#e7e2d8",
-    vignette: "rgba(195, 180, 150, 0.055)",
+    vignette: "rgba(176, 156, 118, 0.13)",
+    texture: ["radial-gradient(70% 60% at 30% 8%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 100%)"],
     map: {},
   },
   chalkboard: {
@@ -78,7 +83,15 @@ export const BOARD_THEMES: Record<BoardTheme, ThemePalette> = {
     dark: true,
     bg: "#172a22",
     dot: "#254035",
-    vignette: "rgba(4, 12, 9, 0.42)",
+    vignette: "rgba(3, 10, 7, 0.5)",
+    // Chalk that was wiped off before: long, faint, slightly slanted smears.
+    texture: [
+      "radial-gradient(38% 5% at 28% 22%, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0) 100%)",
+      "radial-gradient(44% 7% at 66% 38%, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 100%)",
+      "radial-gradient(34% 6% at 40% 63%, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0) 100%)",
+      "radial-gradient(46% 5% at 74% 82%, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 100%)",
+      "linear-gradient(172deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 46%, rgba(0, 0, 0, 0.12))",
+    ],
     map: CHALK_MAP,
   },
   slate: {
@@ -87,7 +100,8 @@ export const BOARD_THEMES: Record<BoardTheme, ThemePalette> = {
     dark: true,
     bg: "#111622",
     dot: "#1e293b",
-    vignette: "rgba(3, 6, 14, 0.46)",
+    vignette: "rgba(2, 4, 11, 0.6)",
+    texture: ["radial-gradient(80% 70% at 50% -12%, rgba(148, 178, 255, 0.13), rgba(148, 178, 255, 0) 100%)"],
     map: SLATE_MAP,
   },
 };

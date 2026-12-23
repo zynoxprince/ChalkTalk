@@ -173,6 +173,36 @@ function wordsFor(narration: string, start: number, dur: number): Word[] {
 /* Compile                                                             */
 /* ------------------------------------------------------------------ */
 
+/** What a hand draws or writes, as opposed to pictures, simulations and effects, which just appear. */
+const BY_HAND = new Set([
+  "title", "text", "note", "box", "circle", "sketch", "plot", "list-item", "flow-node", "cycle-node", "cycle-arrow", "timeline-axis", "timeline-event",
+  "compare-head", "compare-row", "arrow", "line", "callout", "highlight", "underline", "circle_around", "cross_out", "check",
+]);
+/** With more to draw than time allows, the hand hurries up to this much... */
+const HURRY = 0.58;
+/** ...and may still be this late (s) before it starts the next thing anyway. */
+const LATEST = 1.1;
+
+/**
+ * The teacher has one hand, so things drawn by hand are drawn one after
+ * another. When the next one is due before this one would be finished, this one
+ * is drawn faster; if that isn't enough the next one starts a little late.
+ */
+function drawInTurn(timed: TimedElement[], contentEnd: number) {
+  const queue = timed.filter((e) => BY_HAND.has(e.kind)).sort((a, b) => a.start - b.start || a.seq - b.seq);
+  let free = -Infinity;
+  queue.forEach((e, i) => {
+    if (free > e.start) e.start = Math.max(e.start, Math.min(free, e.start + LATEST, contentEnd - 0.25));
+    const room = (queue[i + 1]?.start ?? Infinity) - e.start;
+    e.dur = Math.min(e.dur, Math.max(e.dur * HURRY, room));
+    free = e.start + e.dur;
+  });
+}
+
+/** A board may stay empty this long (s) after its title starts; a later first drawing gets a head start of up to this much. */
+const EMPTY_BOARD = 1.6;
+const HEAD_START = 4;
+
 const layoutCache = new WeakMap<Scene, Map<string, SceneLayout>>();
 
 function layoutFor(input: SceneInput): SceneLayout {
@@ -219,7 +249,7 @@ export function compileTimeline(
         pending: true,
         elements: [],
         warnings: [],
-        camera: [{ t: sceneStart, from: FULL_VIEW, to: FULL_VIEW }],
+        camera: [{ t: sceneStart, dur: 0, from: FULL_VIEW, to: FULL_VIEW }],
       });
       cursor += SCENE_GAP;
       continue;
@@ -281,10 +311,21 @@ export function compileTimeline(
     const contentEnd = cursor;
     cursor += SCENE_GAP;
 
+    // Nobody likes staring at an empty board: if the first drawing's cue comes late, the teacher
+    // starts on it while leading up to the point.
+    const opening = timed.filter((e) => e.kind !== "title" && !e.motion).sort((p, q) => p.start - q.start)[0];
+    if (opening && !input.base?.length && scene.kind !== "intro") {
+      const late = opening.start - (sceneStart + EMPTY_BOARD);
+      if (late > 0) {
+        const first = opening.start;
+        for (const e of timed) if (e.actionId === opening.actionId && e.start < first + 0.05) e.start -= Math.min(late, HEAD_START);
+      }
+    }
+
     // Nothing starts before what it refers to is on the board: an arrow waits
     // for both its ends, a note for its target, a token for its path.
     const byId = new Map(timed.map((e) => [e.id, e]));
-    for (let pass = 0; pass < 2; pass++) {
+    const waitForTargets = () => {
       for (const e of [...timed].sort((p, q) => p.start - q.start)) {
         for (const id of e.deps ?? []) {
           const d = byId.get(id);
@@ -292,7 +333,11 @@ export function compileTimeline(
           if (d && d !== e) e.start = Math.max(e.start, Math.min(d.start + d.dur * 0.6, contentEnd - 0.25));
         }
       }
-    }
+    };
+    waitForTargets();
+    waitForTargets();
+    drawInTurn(timed, contentEnd);
+    waitForTargets();
     timed.sort((p, q) => p.start - q.start);
 
     // Motions: the targets start moving once the motion's own drawing (an orbit's path) is done.
@@ -315,6 +360,14 @@ export function compileTimeline(
             struck.motions = [...(struck.motions ?? []), { type: "shake", targets: [struck.id], start: hitAt }];
             struck.ambient = true;
           }
+        }
+      } else if (e.motion.type === "swap" && e.motion.toId) {
+        // The other one takes this one's place.
+        const other = byId.get(e.motion.toId);
+        const first = byId.get(e.motion.targets[0]);
+        if (other && first) {
+          other.motions = [...(other.motions ?? []), { ...e.motion, targets: [other.id], toId: first.id, toBox: first.bbox, start: mStart }];
+          other.ambient = true;
         }
       } else if (e.motion.type === "shake") {
         impacts.push(mStart);

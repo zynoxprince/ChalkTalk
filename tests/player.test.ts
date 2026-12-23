@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FIXTURE_SCENES } from "@/lib/lesson/fixture";
 import { compileTimeline, type AudioInfo } from "@/lib/board/timeline";
+import { SteadyClock } from "@/lib/player/clock";
 import { LessonPlayer, type AudioOut } from "@/lib/player/player";
 import { detectSfxCues } from "@/lib/player/sfx";
 
@@ -286,5 +287,77 @@ describe("procedural motion SFX detector", () => {
     expect(seen.has("pop")).toBe(true);
     expect(seen.has("whoosh")).toBe(true);
     expect(seen.has("impact")).toBe(true);
+  });
+});
+
+describe("steady display clock", () => {
+  /** Plays `seconds` of frames against an audio clock that only ticks every `quantum`, like real browsers do. */
+  function run(opts: { quantum: number; fps: number; seconds?: number; jitter?: number; stall?: [number, number] }) {
+    const { quantum, fps, seconds = 4, jitter = 0, stall } = opts;
+    const clock = new SteadyClock();
+    const drift = 1.00005; // sound cards and displays never agree exactly
+    const audioAt = (wall: number) => {
+      const lost = stall ? Math.min(Math.max(0, wall - stall[0]), stall[1] - stall[0]) : 0;
+      return 100 + Math.floor(((wall - lost) * drift) / quantum) * quantum;
+    };
+    const out: { frame: number; shown: number; heard: number; raw: number }[] = [];
+    for (let i = 0; i < seconds * fps; i++) {
+      const frame = 7 + i / fps;
+      // Code runs some milliseconds after the frame's own timestamp.
+      const now = frame + (jitter ? ((i * 7919) % 11) / 11 : 0.2) * (jitter || 0.004);
+      out.push({ frame, shown: clock.read(audioAt(now), now, frame), heard: 100 + frame * drift, raw: audioAt(now) });
+    }
+    return out;
+  }
+  const steps = (xs: number[]) => xs.slice(1).map((x, i) => x - xs[i]);
+
+  it("moves evenly every frame although the audio clock ticks in coarse steps", () => {
+    for (const [quantum, fps] of [[1024 / 44100, 60], [1024 / 44100, 120], [0.01, 60], [128 / 48000, 60], [0.04, 60]]) {
+      const settled = run({ quantum, fps }).filter((r) => r.frame > 7.5);
+      const even = steps(settled.map((r) => r.shown));
+      for (const d of even) expect(Math.abs(d - 1 / fps)).toBeLessThan(0.0012);
+      // ...and it's right, not just smooth.
+      for (const r of settled) expect(Math.abs(r.shown - r.heard)).toBeLessThan(0.012);
+    }
+    // The raw clock freezes for whole frames, which is what this fixes.
+    const raw = steps(run({ quantum: 1024 / 44100, fps: 60 }).map((r) => r.raw));
+    expect(raw.filter((d) => d === 0).length / raw.length).toBeGreaterThan(0.2);
+  });
+
+  it("stays even when frames are handled late", () => {
+    const settled = run({ quantum: 1024 / 44100, fps: 60, jitter: 0.009 }).filter((r) => r.frame > 7.5);
+    for (const d of steps(settled.map((r) => r.shown))) expect(Math.abs(d - 1 / 60)).toBeLessThan(0.0015);
+  });
+
+  it("never runs away or jumps back when the audio clock stalls", () => {
+    const rows = run({ quantum: 1024 / 44100, fps: 60, seconds: 6, stall: [8.5, 9.5] });
+    for (const r of rows) expect(r.shown - r.raw).toBeLessThanOrEqual(0.121);
+    for (const d of steps(rows.map((r) => r.shown))) expect(d).toBeGreaterThanOrEqual(-1e-9);
+    const end = rows.at(-1)!;
+    expect(Math.abs(end.shown - end.raw)).toBeLessThan(0.05);
+  });
+
+  it("jumps straight to a clock that's far ahead", () => {
+    const clock = new SteadyClock();
+    clock.read(10, 1);
+    expect(clock.read(13, 1.016)).toBeCloseTo(13);
+  });
+
+  it("keeps one status object while only the time moves, so the interface doesn't re-render", () => {
+    const { ctx, player } = setup();
+    player.play();
+    const status = player.getStatus();
+    expect(status).toMatchObject({ state: "playing", parkedAt: null });
+    let notified = 0;
+    player.subscribe(() => notified++);
+    for (let i = 0; i < 20; i++) {
+      ctx.currentTime += 0.2;
+      player.tick();
+    }
+    expect(notified).toBe(20);
+    expect(player.getStatus()).toBe(status);
+    player.pause();
+    expect(player.getStatus()).toMatchObject({ state: "paused" });
+    expect(player.getStatus().parkedAt).toBeCloseTo(4);
   });
 });

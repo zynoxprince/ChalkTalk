@@ -18,6 +18,7 @@ import {
   MARKER_YELLOW,
   NOTE_FILL,
   NOTE_STROKE,
+  SHADOW,
   TITLE,
   BOARD_H,
   BOARD_W,
@@ -50,8 +51,12 @@ export type Part =
       b: number;
       opacity?: number;
       blend?: boolean;
-      /** Approximate pen path, used to place the pen cursor while drawing. */
+      /** The line it follows (an arrow's route, say), for things that travel along it. */
       trail?: Pt[];
+      /** Where the pen is while it's drawn. Defaults to the trail. */
+      pen?: Pt[];
+      /** How many times `d` goes over the line, side by side (see rough.ts). Defaults to once. */
+      laps?: number;
       /** Stays put while the drawing swings or spins (the beam a pendulum hangs from). */
       fixed?: boolean;
       /** Dashed stroke (e.g. rays, hidden lines, axes). */
@@ -66,6 +71,8 @@ export type Part =
       opacity?: number;
       /** Pops in (scales up from this point) instead of fading in. */
       origin?: Pt;
+      /** Where its shapes overlap, it's left open (a shadow that doesn't show through what casts it). */
+      hollow?: boolean;
     }
   | {
       type: "text";
@@ -96,7 +103,7 @@ export type Part =
       token?: { icon: IconNode | null; label: string | null; wash: string };
     }
   /** Beads that keep flowing along a finished arrow, showing its direction. */
-  | { type: "flow"; d: string; color: string; a: number; b: number }
+  | { type: "flow"; d: string; trail: Pt[]; color: string; a: number; b: number }
   /** Rings that spread out and fade, to draw the eye. */
   | { type: "ripple"; cx: number; cy: number; rx: number; ry: number; color: string; a: number; b: number }
   /** A bar that grows up from `base` with its value counting up on top. */
@@ -412,6 +419,8 @@ export interface BoardElement {
   motion?: MotionSpec;
   /** The drawing without its caption (spins and swings pivot on it). */
   art?: Rect;
+  /** What can actually be seen of it, the main piece first (a drawing, its caption). Arrows go to these, not to the empty space around them. */
+  hull?: Rect[];
 }
 
 export interface SceneLayout {
@@ -472,6 +481,36 @@ function ellipsePoints(cx: number, cy: number, rx: number, ry: number, n = 24): 
   });
 }
 
+/** How far along the ray from `from` in direction `d` it comes out of the rect (in units of d), or null if it misses. */
+function rayExit(from: Pt, d: Pt, r: Rect): number | null {
+  let lo = 0;
+  let hi = Infinity;
+  for (const i of [0, 1] as const) {
+    const [min, max] = i ? [r.y, r.y + r.h] : [r.x, r.x + r.w];
+    if (Math.abs(d[i]) < 1e-9) {
+      if (from[i] < min || from[i] > max) return null;
+      continue;
+    }
+    const [a, b] = [(min - from[i]) / d[i], (max - from[i]) / d[i]];
+    lo = Math.max(lo, Math.min(a, b));
+    hi = Math.min(hi, Math.max(a, b));
+  }
+  return hi >= lo && Number.isFinite(hi) ? hi : null;
+}
+
+const hullOf = (r: Ref): Rect[] => r.el?.hull ?? [r.bbox];
+/** The middle of the drawing itself: where arrows aim. */
+const heartOf = (r: Ref): Pt => center(hullOf(r)[0]);
+
+/** Where a line from the heart of something towards `toward` comes out of it, clear of its drawing and its caption. */
+function leave(r: Ref, toward: Pt, pad: number): Pt {
+  const from = heartOf(r);
+  const d: Pt = [toward[0] - from[0], toward[1] - from[1]];
+  let t = 0;
+  for (const box of hullOf(r)) t = Math.max(t, rayExit(from, d, inset(box, -pad)) ?? 0);
+  return [from[0] + d[0] * t, from[1] + d[1] * t];
+}
+
 /** Point where a ray from the rect's centre towards `toward` leaves the rect. */
 function edgePoint(r: Rect, toward: Pt, pad = 0): Pt {
   const [cx, cy] = center(r);
@@ -509,13 +548,15 @@ function strokeParts(
   dashed?: boolean,
 ): Part[] {
   const parts: Part[] = [];
+  /** The path's own share of a window of time (shapes made of several strokes draw them in turn). */
+  const during = (from: number, to: number, [x, y]: [number, number]) => ({ a: from + (to - from) * x, b: from + (to - from) * y });
   for (const p of paths) {
     if (p.kind === "solid") {
       if (fill) parts.push({ type: "fill", d: p.d, color: fill.color, a: fill.a, b: fill.b, opacity: fill.opacity, origin: fill.origin });
     } else if (p.kind === "hatch") {
-      if (hatch) parts.push({ type: "stroke", d: p.d, color: hatch.color, width: 2.2, a: hatch.a, b: hatch.b, opacity: hatch.opacity });
+      if (hatch) parts.push({ type: "stroke", d: p.d, color: hatch.color, width: 2.6, ...during(hatch.a, hatch.b, p.span), opacity: hatch.opacity, pen: p.pen });
     } else {
-      parts.push({ type: "stroke", d: p.d, color, width, a, b, trail, ...(dashed ? { dashed: true } : {}) });
+      parts.push({ type: "stroke", d: p.d, color, width, ...during(a, b, p.span), trail, pen: p.pen, laps: p.laps, ...(dashed ? { dashed: true } : {}) });
     }
   }
   return parts;
@@ -523,6 +564,22 @@ function strokeParts(
 
 const tintOf = (c: Color | null | undefined, fallback: Color = "ink") => HATCH[c ?? fallback] ?? HATCH.ink;
 const washOf = (c: Color | null | undefined, fallback: Color = "ink") => WASH[c ?? fallback] ?? WASH.ink;
+
+/** The clean outline of a box or an ellipse, for washes and shadows that shouldn't look sketchy. */
+function cleanShape(r: Rect, round: boolean): string {
+  if (!round) return `M${r.x} ${r.y}h${r.w}v${r.h}h${-r.w}Z`;
+  const [rx, ry] = [r.w / 2, r.h / 2];
+  return `M${r.x} ${r.y + ry}a${rx} ${ry} 0 1 0 ${r.w} 0a${rx} ${ry} 0 1 0 ${-r.w} 0Z`;
+}
+
+/** What lies under a shaded shape: a thin shadow along its lower right edges, and a wash of its own colour. Both come in with the shading. */
+function bodyParts(r: Rect, round: boolean, wash: string, a: number, b: number): Part[] {
+  const shape = cleanShape(r, round);
+  return [
+    { type: "fill", d: `${cleanShape({ ...r, x: r.x + 5, y: r.y + 7 }, round)}${shape}`, color: SHADOW, a, b, opacity: 1, hollow: true },
+    { type: "fill", d: shape, color: wash, a, b, opacity: 0.75 },
+  ];
+}
 
 /** A soft colour spot behind an icon or number that pops in first. */
 function blobPart(cx: number, cy: number, w: number, h: number, color: string, seed: number, a = 0, b = 0.2): Part {
@@ -753,9 +810,9 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         : roughEllipse(r.x + r.w / 2, r.y + r.h / 2, r.w, r.h, seed, { stroke: color, ...hatchFill(tint) });
       const trail = isBox ? rectPerimeter(r) : ellipsePoints(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2);
       const inner = isBox ? inset(r, 14) : { x: r.x + r.w * 0.15, y: r.y + r.h * 0.2, w: r.w * 0.7, h: r.h * 0.6 };
-      const parts: Part[] = strokeParts(paths, color, 3, 0, 0.42, trail, undefined, { color: tint, a: 0.36, b: 0.62, opacity: 0.85 });
+      const parts: Part[] = [...bodyParts(r, !isBox, washOf(a.color), 0.4, 0.62), ...strokeParts(paths, color, 3, 0, 0.42, trail, undefined, { color: tint, a: 0.4, b: 0.62, opacity: 0.85 })];
       if (text) parts.push({ ...textPart(text, inner, INK.ink, { max: 54, min: 18, maxLines: 3, anchor: "middle", halo: BOARD_BG }).part, a: 0.55, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || null, bbox: r, parts, natural: 0.95 + (text ? textDur(text) * 0.7 : 0), slideIn: "up" })];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || null, bbox: r, parts, natural: 0.95 + (text ? textDur(text) * 0.7 : 0) })];
     }
     case "icon": {
       // A pale colour spot pops in, the line drawing is sketched over it, then the caption.
@@ -767,14 +824,21 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         warnings.push(`unknown icon "${a.icon}" for ${a.id}; drew a box instead`);
         return buildElement({ ...a, kind: "box", text: text || a.icon || "?" }, rect, warnings);
       }
-      const size = Math.max(36, Math.min(r.w, r.h - capH) * 0.88);
+      const size = Math.max(36, Math.min(r.w, r.h - capH));
       const ix = r.x + (r.w - size) / 2;
       const iy = r.y + (r.h - capH - size) / 2;
       const parts: Part[] = [
         blobPart(ix + size * 0.53, iy + size * 0.54, size * 1.12, size * 1.04, washOf(a.color), seed + 3, 0, 0.2),
         { type: "icon", nodes, x: ix, y: iy, size, color, a: 0.08, b: text ? 0.72 : 1 },
       ];
-      if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 46, min: 18, maxLines: 2, anchor: "middle" }).part, a: 0.62, b: 1 });
+      // Drawings keep a small margin inside their square.
+      const drawing = inset({ x: ix, y: iy, w: size, h: size }, size * 0.05);
+      const hull = [drawing];
+      if (text) {
+        const caption = textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 46, min: 18, maxLines: 2, anchor: "middle" });
+        parts.push({ ...caption.part, a: 0.62, b: 1 });
+        hull.push(caption.bbox);
+      }
       const isHero = r.w >= 310 || r.h >= 310;
       return [
         el({
@@ -782,7 +846,8 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
           actionId: a.id,
           kind: a.kind,
           label: text || name,
-          bbox: r,
+          bbox: union(hull),
+          hull,
           art: { x: ix, y: iy, w: size, h: size },
           parts,
           natural: 1.1 + (text ? textDur(text) * 0.45 : 0),
@@ -864,7 +929,11 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
             kind: "flow-node",
             label: it,
             bbox: nr,
-            parts: [...strokeParts(paths, color, 3, 0, 0.42, rectPerimeter(nr), undefined, { color: tint, a: 0.36, b: 0.6, opacity: 0.85 }), { ...part, a: 0.5, b: 1 }],
+            parts: [
+              ...bodyParts(nr, false, washOf(a.color), 0.4, 0.6),
+              ...strokeParts(paths, color, 3, 0, 0.42, rectPerimeter(nr), undefined, { color: tint, a: 0.4, b: 0.6, opacity: 0.85 }),
+              { ...part, a: 0.56, b: 1 },
+            ],
             natural: 0.7 + textDur(it) * 0.6,
             seq: k * 2,
             seqCount: n * 2 - 1,
@@ -907,8 +976,9 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
             label: it,
             bbox: nr,
             parts: [
-              ...strokeParts(paths, color, 3, 0, 0.42, ellipsePoints(nr.x + nr.w / 2, nr.y + nr.h / 2, nr.w / 2, nr.h / 2), undefined, { color: tint, a: 0.36, b: 0.6, opacity: 0.85 }),
-              { ...part, a: 0.5, b: 1 },
+              ...bodyParts(nr, true, washOf(a.color), 0.4, 0.6),
+              ...strokeParts(paths, color, 3, 0, 0.42, ellipsePoints(nr.x + nr.w / 2, nr.y + nr.h / 2, nr.w / 2, nr.h / 2), undefined, { color: tint, a: 0.4, b: 0.6, opacity: 0.85 }),
+              { ...part, a: 0.56, b: 1 },
             ],
             natural: 0.7 + textDur(it) * 0.5,
             seq: k * 2,
@@ -935,7 +1005,7 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
           const parts: Part[] = [
             ...strokeParts(roughCurve(sample, seed + k * 11, { stroke: color, strokeWidth: 3 }), color, 3, 0, 0.8, arc),
             ...strokeParts(roughLinear([h1, tip, h2], seed + k * 17, { stroke: color, strokeWidth: 3 }), color, 3, 0.8, 1),
-            { type: "flow", d: polyD(arc.slice(0, Math.max(2, arc.length - 3))), color, a: 1, b: 1 },
+            flowPart(arc.slice(0, Math.max(2, arc.length - 3)), color),
           ];
           out.push(
             el({
@@ -994,8 +1064,9 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       const Y = (y: number) => p.y + p.h - ((y - yMin) / (yMax - yMin)) * p.h;
       const axisY = yMin <= 0 && yMax >= 0 ? Y(0) : p.y + p.h;
       const axisX = xMin <= 0 && xMax >= 0 ? X(0) : p.x;
-      let d = "";
       const trail: Pt[] = [];
+      // Where the curve breaks off (an asymptote, say) the pen lifts, so each unbroken run is a stroke of its own.
+      const runs: Pt[][] = [];
       let pen = false;
       xs.forEach((x, i) => {
         const y = ys[i];
@@ -1003,10 +1074,10 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
           pen = false;
           return;
         }
-        const px = X(x);
-        const py = clamp(Y(y), p.y - 6, p.y + p.h + 6);
-        d += `${pen ? "L" : "M"}${px.toFixed(1)} ${py.toFixed(1)} `;
-        trail.push([px, py]);
+        const at: Pt = [X(x), clamp(Y(y), p.y - 6, p.y + p.h + 6)];
+        if (!pen) runs.push([]);
+        runs[runs.length - 1].push(at);
+        trail.push(at);
         pen = true;
       });
       const xTip: Pt = [p.x + p.w, axisY];
@@ -1035,7 +1106,13 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         ...strokeParts(roughLinear([xh1, xTip, xh2], seed + 2, { strokeWidth: 2.5 }), INK.ink, 2.5, 0.16, 0.2),
         ...strokeParts(roughLine(axisX, p.y + p.h, axisX, yTip[1], seed + 1, { strokeWidth: 2.5 }), INK.ink, 2.5, 0.12, 0.26, [[axisX, p.y + p.h], yTip]),
         ...strokeParts(roughLinear([yh1, yTip, yh2], seed + 3, { strokeWidth: 2.5 }), INK.ink, 2.5, 0.26, 0.3),
-        { type: "stroke", d: d.trim(), color, width: 4.5, a: 0.3, b: curveEnd, trail },
+        ...runs
+          .filter((run) => run.length > 1)
+          .map((run): Part => {
+            const from = (run[0][0] - p.x) / p.w;
+            const to = (run[run.length - 1][0] - p.x) / p.w;
+            return { type: "stroke", d: polyD(run), color, width: 4.5, a: 0.3 + (curveEnd - 0.3) * from, b: 0.3 + (curveEnd - 0.3) * to, trail: run };
+          }),
       );
       if (trail.length >= 6) parts.push({ type: "tracer", trail, color, axisY, mode: plotMode, a: curveEnd, b: 1 });
       if (text) parts.push({ ...textPart(text, { x: r.x, y: r.y, w: r.w, h: labelH }, color, { max: 42, min: 18, maxLines: 1, anchor: "middle" }).part, a: 0.84, b: 1 });
@@ -1117,12 +1194,18 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       const cx = box.x + box.w / 2;
       const baseline = box.y + box.h / 2 + fit.size * 0.33;
       const num = parseNumber(text);
+      const [spotW, spotH] = [Math.min(box.w, width + fit.size * 0.9), Math.min(box.h, fit.size * 1.25)];
+      const hull: Rect[] = [{ x: cx - spotW / 2, y: box.y + box.h / 2 + 4 - spotH / 2, w: spotW, h: spotH }];
       const parts: Part[] = [
-        blobPart(cx, box.y + box.h / 2 + 4, Math.min(box.w, width + fit.size * 0.9), Math.min(box.h, fit.size * 1.25), washOf(a.color, "orange"), seed + 5, 0, 0.18),
+        blobPart(cx, box.y + box.h / 2 + 4, spotW, spotH, washOf(a.color, "orange"), seed + 5, 0, 0.18),
         { type: "count", x: cx, y: baseline, size: fit.size, color, anchor: "middle", weight: 700, text, num: countsUp(text, num) ? num : null, a: 0.05, b: 0.8 },
       ];
-      if (caption) parts.push({ ...textPart(caption, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 2, anchor: "middle" }).part, a: 0.7, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: caption ? `${text} ${caption}` : text, bbox: r, parts, natural: 1.5 + (caption ? textDur(caption) * 0.4 : 0), sparkle: { color } })];
+      if (caption) {
+        const c = textPart(caption, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 2, anchor: "middle" });
+        parts.push({ ...c.part, a: 0.7, b: 1 });
+        hull.push(c.bbox);
+      }
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: caption ? `${text} ${caption}` : text, bbox: union(hull), hull, parts, natural: 1.5 + (caption ? textDur(caption) * 0.4 : 0), sparkle: { color } })];
     }
     case "sketch": {
       // The model's own line drawing, drawn shape by shape in the board's hand-drawn style.
@@ -1189,15 +1272,17 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         }
       });
       let bbox = art;
+      const hull = [art];
       if (text) {
         // The caption sits just under the drawing, centred on it.
         const capY = Math.min(r.y + r.h - capH, art.y + art.h + 4);
         const cx = clamp(art.x + art.w / 2, r.x + r.w / 2 - 20, r.x + r.w / 2 + 20);
         const cap = textPart(text, { x: cx - r.w / 2 - 10, y: capY, w: r.w + 20, h: capH }, INK.ink, { max: 44, min: 16, maxLines: 1, anchor: "middle" });
         parts.push({ ...cap.part, a: 0.86, b: 1 });
+        hull.push(cap.bbox);
         bbox = union([art, cap.bbox]);
       }
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || "the drawing", bbox: inset(bbox, -6), art, parts, natural: Math.min(3.4, 0.5 + n * 0.4) + (text ? 0.4 : 0) })];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || "the drawing", bbox: inset(bbox, -6), hull, art, parts, natural: Math.min(3.4, 0.5 + n * 0.4) + (text ? 0.4 : 0) })];
     }
     case "particles": {
       // Animated particle simulation: gas, heat, directed flow, orbital swirl, or radial burst.
@@ -1222,7 +1307,7 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         { type: "particles", x: inner.x, y: inner.y, w: inner.w, h: inner.h, n: count, speed, r: clamp(Math.min(inner.w, inner.h) / 34, 5, 10), color, seed, mode, a: 0.3, b: 0.7 },
       ];
       if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle" }).part, a: 0.7, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || "particles", bbox: r, parts, natural: 1.3, slideIn: "up", ambient: true })];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || "particles", bbox: r, parts, natural: 1.3, ambient: true })];
     }
     case "timeline": {
       // Events along a line, labels alternating above and below; short "dates" become numbered stops.
@@ -1248,7 +1333,7 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
         parts: [
           ...strokeParts(roughLine(r.x, axisY, r.x + r.w, axisY + 2, seed, { stroke: INK.ink, strokeWidth: 3 }), INK.ink, 3, 0, 0.85, [[r.x, axisY], [r.x + r.w, axisY]]),
           ...strokeParts(roughLinear([h1, [r.x + r.w, axisY], h2], seed + 1, { stroke: INK.ink, strokeWidth: 3 }), INK.ink, 3, 0.85, 1),
-          { type: "flow", d: polyD([[r.x, axisY], [r.x + r.w - 20, axisY]]), color, a: 1, b: 1 },
+          flowPart([[r.x, axisY], [r.x + r.w - 20, axisY]], color),
         ],
         natural: 0.7,
         clickable: false,
@@ -1839,6 +1924,9 @@ export function parseBars(items: string[] | null): { label: string; value: numbe
   return out;
 }
 
+/** Beads that run along a finished line. On a black line they're blue: black ones would look like dirt. */
+const flowPart = (trail: Pt[], color: string): Part => ({ type: "flow", d: polyD(trail), trail, color: color === INK.ink ? INK.blue : color, a: 1, b: 1 });
+
 const polyD = (pts: Pt[]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
 
 /** The polyline with its last `cut` units removed. */
@@ -1901,7 +1989,7 @@ function arrowElement(id: string, actionId: string, route: Pt[], color: string, 
   }
   const len = pathLength(route);
   // Beads flow along the shaft once it's drawn (stopping short of the head).
-  if (flow && head && len > 60) parts.push({ type: "flow", d: polyD(trimEnd(route, 18)), color, a: 1, b: 1 });
+  if (flow && head && len > 60) parts.push(flowPart(trimEnd(route, 18), color));
   let bbox = union(route.map(([x, y]) => ({ x, y, w: 1, h: 1 })));
   if (label) {
     const [mx, my] = midAlong(route);
@@ -1936,10 +2024,10 @@ function quadPoints(p1: Pt, c: Pt, p2: Pt, n = 16): Pt[] {
  */
 function connectorRoute(fromRef: Ref, toRef: Ref, shift: Pt = [0, 0]): { route: Pt[]; side: 1 | -1 } {
   const [from, to] = [fromRef.bbox, toRef.bbox];
-  const c1 = center(from);
-  const c2 = center(to);
-  const p1 = edgePoint(from, c2, 12);
-  const p2 = edgePoint(to, c1, 14);
+  const c1 = heartOf(fromRef);
+  const c2 = heartOf(toRef);
+  const p1 = leave(fromRef, c2, 12);
+  const p2 = leave(toRef, c1, 14);
   const dx = c2[0] - c1[0];
   const dy = c2[1] - c1[1];
   const d = Math.hypot(dx, dy) || 1;
@@ -1981,11 +2069,9 @@ function connectorRoute(fromRef: Ref, toRef: Ref, shift: Pt = [0, 0]): { route: 
 }
 
 /** A gentle arc between two elements (for things that travel without an arrow). */
-function arcBetween(from: Rect, to: Rect): Pt[] {
-  const c1 = center(from);
-  const c2 = center(to);
-  const p1 = edgePoint(from, c2, 6);
-  const p2 = edgePoint(to, c1, 6);
+function arcBetween(from: Ref, to: Ref): Pt[] {
+  const p1 = leave(from, heartOf(to), 6);
+  const p2 = leave(to, heartOf(from), 6);
   const dx = p2[0] - p1[0];
   const dy = p2[1] - p1[1];
   const dist = Math.hypot(dx, dy) || 1;
@@ -2104,8 +2190,8 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
         warnings.push(`${a.kind} ${a.id}: unknown ${!from ? `from "${a.from}"` : `to "${a.to}"`}`);
         continue;
       }
-      const c1 = center(from.bbox);
-      const c2 = center(to.bbox);
+      const c1 = heartOf(from);
+      const c2 = heartOf(to);
       if (Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) < 30) continue;
       const key = pairKey(from, to);
       const n = pairCount.get(key) ?? 1;
@@ -2193,7 +2279,7 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
         const from = resolve(a.from);
         const to = resolve(a.to);
         if (from && to && from !== to) {
-          trail = arcBetween(from.bbox, to.bbox);
+          trail = arcBetween(from, to);
           deps = [...from.ids, ...to.ids];
         }
       }
@@ -2208,14 +2294,15 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
       // A demonstration: an existing element starts to move.
       const target = resolve(a.target ?? a.from);
       const to = resolve(a.to);
-      const needsTo = a.kind === "orbit" || a.kind === "move" || a.kind === "collide" || a.kind === "spiral_in" || a.kind === "morph" || a.kind === "attract" || a.kind === "repel";
+      const needsTo = NEEDS_TO.has(a.kind);
+      const mayHaveTo = needsTo || a.kind === "launch" || a.kind === "drop";
       if (!target || (needsTo && (!to || to === target))) {
         warnings.push(`${a.kind} ${a.id}: unknown ${!target ? `target "${a.target}"` : `"to" element "${a.to}"`}`);
         continue;
       }
       const destRef = to && to !== target ? to : null;
-      const e = buildMotion(a, target, needsTo || a.kind === "launch" ? destRef : null);
-      e.deps = [...target.ids, ...(destRef && (needsTo || a.kind === "launch") ? destRef.ids : [])];
+      const e = buildMotion(a, target, mayHaveTo ? destRef : null);
+      e.deps = [...target.ids, ...(destRef && mayHaveTo ? destRef.ids : [])];
       elements.push(e);
     } else if (isAnnotationKind(a.kind)) {
       const target = resolve(a.target ?? a.to ?? a.from);
@@ -2246,6 +2333,11 @@ function textInfo(e?: BoardElement) {
   return t && t.type === "text" ? t : null;
 }
 
+/** Motions that are about two things: the one that moves and the one it moves towards, around or away from. */
+const NEEDS_TO = new Set<string>(["orbit", "move", "collide", "spiral_in", "morph", "attract", "repel", "swap"]);
+/** One-off motions that should start right on their cue. */
+const SNAPPY = new Set<string>(["collide", "launch", "morph", "fade_out", "attract", "repel", "zoom_pop", "drop", "swap", "tilt"]);
+
 /** A motion: the element itself draws only an orbit's path; the timeline applies the movement to the targets. */
 function buildMotion(a: Action, target: Ref, to: Ref | null): BoardElement {
   const T = target.bbox;
@@ -2265,8 +2357,6 @@ function buildMotion(a: Action, target: Ref, to: Ref | null): BoardElement {
     const near = (Math.max(to.bbox.w, to.bbox.h) + Math.max(T.w, T.h)) * 0.3;
     const R = R0 > fit ? Math.min(R0, Math.max(fit, near, 40)) : R0;
     const pts = ellipsePoints(C[0], C[1], R, R * ky, 72);
-    let d = "";
-    for (let i = 0; i + 1 < pts.length; i += 2) d += `M${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)} L${pts[i + 1][0].toFixed(1)} ${pts[i + 1][1].toFixed(1)} `;
     motion.center = C;
     motion.ky = ky;
     if (Math.abs(R - R0) > 2) motion.radius = Math.round(R);
@@ -2274,7 +2364,7 @@ function buildMotion(a: Action, target: Ref, to: Ref | null): BoardElement {
     return el({
       ...base,
       bbox: onBoard(union([{ x: C[0] - R, y: C[1] - R * ky, w: R * 2, h: R * 2 * ky }, T])),
-      parts: [{ type: "stroke", d: d.trim(), color: ringColor, width: 2.5, opacity: 0.55, a: 0, b: 1, trail: pts }],
+      parts: [{ type: "stroke", d: polyD(pts), color: ringColor, width: 2.5, opacity: 0.55, a: 0, b: 1, trail: pts, dashed: true }],
       natural: 1.1,
       motion,
     });
@@ -2285,16 +2375,21 @@ function buildMotion(a: Action, target: Ref, to: Ref | null): BoardElement {
     motion.toId = to.ids[0];
     return el({ ...base, bbox: union([T, to.bbox]), parts: [], natural: 0.2, motion });
   }
-  if ((type === "move" || type === "collide" || type === "morph" || type === "launch" || type === "attract" || type === "repel") && to) {
+  if (to) {
     motion.toBox = to.bbox;
     motion.toId = to.ids[0];
+  }
+  if (type === "tilt") {
+    const deg = Number(String(a.expr ?? "").match(/-?\d+(?:\.\d+)?/)?.[0]);
+    motion.factor = Number.isFinite(deg) && deg !== 0 ? clamp(deg, -180, 180) : 23.5;
   }
   if (type === "grow") {
     const f = Number(String(a.expr ?? "").match(/\d+(?:\.\d+)?/)?.[0]);
     motion.factor = Number.isFinite(f) && f > 0 ? clamp(f, 0.3, 2.5) : 1.6;
   }
-  const fast = type === "collide" || type === "launch" || type === "morph" || type === "fade_out" || type === "attract" || type === "repel" || type === "zoom_pop";
-  return el({ ...base, bbox: to && (type === "move" || type === "collide" || type === "morph" || type === "launch" || type === "attract" || type === "repel") ? union([T, to.bbox]) : T, parts: [], natural: fast ? 0.15 : 0.3, motion });
+  // The camera should see where it's going, too.
+  const path = to ? union([T, to.bbox]) : type === "drop" ? { ...T, h: Math.max(T.h, BOARD_H - 24 - T.y) } : T;
+  return el({ ...base, bbox: path, parts: [], natural: SNAPPY.has(type) ? 0.15 : 0.3, motion });
 }
 
 /** Annotations that make their target give a little bump as they start. */

@@ -1,12 +1,17 @@
-import { easeInOutQuint, clamp01 } from "./anim";
+import { clamp01 } from "./anim";
 import { BOARD_H, BOARD_W } from "./constants";
 import type { Rect } from "./layout";
 
 /**
- * A gentle virtual camera, like an editor following the teacher's pen: it eases
+ * A gentle virtual camera, like an editor following the teacher's pen: it glides
  * in towards whatever is being drawn, holds with a subtle Ken Burns breathing
  * drift while focused, drifts back out to show the whole board when the narration
  * pauses its drawing, and always shows the whole board before it's erased.
+ *
+ * Moves follow minimum-jerk paths: no jolt at the start or the end, and when a
+ * new target comes up mid-move, the camera carries its speed over into the next
+ * move instead of stopping dead. Far moves take longer and pull back a little on
+ * the way, so the board doesn't rush past.
  *
  * Planned once per board from the timeline (pure), so seeking lands on exactly
  * the same view, and the board itself never re-lays out.
@@ -20,22 +25,32 @@ export const MAX_ZOOM = 1.48;
 const MIN_ZOOM = 1.07;
 /** Space kept around the focus. */
 const PAD = 78;
-/** How long a camera move takes. */
-export const MOVE_TIME = 0.82;
-/** Start moving a little before the drawing starts, so the camera arrives as the pen lands. */
-const LEAD = 0.48;
+/** Shortest and longest camera move, in seconds. */
+const MOVE_TIME: [number, number] = [0.85, 1.6];
+/** This much of a move is over when the pen lands: it starts early enough to be nearly there. */
+const LEAD = 0.62;
 /** Drawings that start this close together are framed together (unless they sit far apart). */
 const BEAT = 1.45;
 /** After this long without new drawing, pull back to show the whole board. */
 const DRIFT = 3.0;
 
+/** Middle of the view and the logarithm of its width, so equal steps look like equal amounts of zoom. */
+type Vec = [number, number, number];
+
 export interface CameraKey {
   /** When this move starts. */
   t: number;
+  /** How long it takes. */
+  dur: number;
   /** Where the camera is when it starts (mid-move if the previous move hadn't finished). */
   from: Rect;
   /** Where it's going. */
   to: Rect;
+  /** Speed and acceleration carried over from the previous move. */
+  speed?: Vec;
+  accel?: Vec;
+  /** How far it pulls back on the way (in the logarithm of the width). */
+  lift?: number;
 }
 
 export interface Focusable {
@@ -70,10 +85,73 @@ export function frame(focus: Rect): Rect {
   return { x, y, w, h };
 }
 
-const lerpRect = (a: Rect, b: Rect, k: number): Rect => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k });
+const toVec = (r: Rect): Vec => [r.x + r.w / 2, r.y + r.h / 2, Math.log(r.w)];
+
+/** The board-shaped view around a point, kept on the board and within the zoom limit. */
+function toRect([cx, cy, z]: Vec): Rect {
+  const w = Math.min(BOARD_W, Math.max(BOARD_W / MAX_ZOOM, Math.exp(z)));
+  const h = w / ASPECT;
+  return { x: Math.min(Math.max(0, cx - w / 2), BOARD_W - w), y: Math.min(Math.max(0, cy - h / 2), BOARD_H - h), w, h };
+}
+
+/**
+ * The move's position at t: the quintic that starts with the speed and
+ * acceleration the camera already has and arrives with neither. Starting from
+ * rest it's the same curve as `smooth`.
+ */
+function along(key: CameraKey, t: number): Vec {
+  const T = key.dur;
+  const u = clamp01((t - key.t) / T);
+  const a = toVec(key.from);
+  const b = toVec(key.to);
+  const at = (i: 0 | 1 | 2) => {
+    const v = (key.speed?.[i] ?? 0) * T;
+    const c = (key.accel?.[i] ?? 0) * T * T;
+    const D = b[i] - a[i] - v - c / 2;
+    const V = -v - c;
+    const A = -c;
+    return a[i] + u * (v + u * (c / 2 + u * (10 * D - 4 * V + A / 2 + u * (-15 * D + 7 * V - A + u * (6 * D - 3 * V + A / 2)))));
+  };
+  // A bump that begins and ends as gently as the move itself.
+  const bump = (4 * u * (1 - u)) ** 3;
+  return [at(0), at(1), at(2) + (key.lift ?? 0) * bump];
+}
 
 function viewDuring(key: CameraKey, t: number): Rect {
-  return lerpRect(key.from, key.to, easeInOutQuint(clamp01((t - key.t) / MOVE_TIME)));
+  if (t >= key.t + key.dur) return key.to;
+  return toRect(along(key, t));
+}
+
+/** How big a move is: panning counted in view sizes, zooming in doublings. */
+function effort(from: Rect, to: Rect): { pan: number; zoom: number } {
+  const w = Math.sqrt(from.w * to.w);
+  return { pan: Math.hypot((to.x + to.w / 2 - from.x - from.w / 2) / w, (to.y + to.h / 2 - from.y - from.h / 2) / (w / ASPECT)), zoom: Math.abs(Math.log(to.w / from.w)) };
+}
+
+function moveTime(from: Rect, to: Rect): number {
+  const { pan, zoom } = effort(from, to);
+  return Math.min(MOVE_TIME[1], Math.max(MOVE_TIME[0], 0.6 + 0.66 * Math.hypot(1.6 * Math.asinh(pan), 1.2 * zoom)));
+}
+
+/** The best path between two close-ups rises a little in between (van Wijk & Nuij, "Smooth and efficient zooming and panning"). */
+function liftFor(from: Rect, to: Rect): number {
+  const { pan } = effort(from, to);
+  const room = Math.log(BOARD_W / Math.max(from.w, to.w));
+  return Math.min(room * 0.8, 0.4 * Math.log(1 + pan * pan));
+}
+
+/** The next move, taking over from wherever the previous one has got to. */
+function moveFrom(prev: CameraKey, t: number, to: Rect): CameraKey {
+  const from = viewDuring(prev, t);
+  const dur = moveTime(from, to);
+  const key: CameraKey = { t, dur, from, to, lift: liftFor(from, to) };
+  if (t < prev.t + prev.dur) {
+    const h = 1e-3;
+    const [p, q, r] = [along(prev, t - h), along(prev, t), along(prev, t + h)];
+    key.speed = [0, 1, 2].map((i) => (r[i] - p[i]) / (2 * h)) as Vec;
+    key.accel = [0, 1, 2].map((i) => (r[i] - 2 * q[i] + p[i]) / (h * h)) as Vec;
+  }
+  return key;
 }
 
 const overlapArea = (a: Rect, b: Rect) => {
@@ -171,25 +249,24 @@ export function planCamera(elements: Focusable[], start: number, contentEnd: num
     }
     const zoom = BOARD_W / target.w;
     const zoomedIn = !same(view, FULL_VIEW);
-    if (zoom < MIN_ZOOM) moveTo(beat.t0 - LEAD, FULL_VIEW);
+    if (zoom < MIN_ZOOM) moveTo(beat.t0 - LEAD * moveTime(view, FULL_VIEW), FULL_VIEW);
     // Already in view with a little margin: hold still rather than nudging the camera.
-    else if (!(zoomedIn && contains(view, { x: focusRect.x - 24, y: focusRect.y - 24, w: focusRect.w + 48, h: focusRect.h + 48 }))) moveTo(beat.t0 - LEAD, target);
+    else if (!(zoomedIn && contains(view, { x: focusRect.x - 24, y: focusRect.y - 24, w: focusRect.w + 48, h: focusRect.h + 48 }))) moveTo(beat.t0 - LEAD * moveTime(view, target), target);
     const next = beats[i + 1]?.t0 ?? (final ? contentEnd : null);
-    if (next !== null && next - beat.t1 > DRIFT + LEAD + MOVE_TIME) moveTo(beat.t1 + DRIFT, FULL_VIEW);
+    if (next !== null && next - beat.t1 > DRIFT + LEAD + MOVE_TIME[0]) moveTo(beat.t1 + DRIFT, FULL_VIEW);
   });
   // Step back to the whole board as the last line finishes, so the learner sees
   // the complete board for a moment before it's erased (but give the last
   // drawing a moment in focus first).
   if (final) {
     const lastStart = beats.length ? beats[beats.length - 1].t0 : start;
-    moveTo(Math.max(lastStart + 0.8, contentEnd - MOVE_TIME - 0.6), FULL_VIEW);
+    const back = moveTime(view, FULL_VIEW);
+    // ...in time for the eraser, which starts just after the last line.
+    moveTo(Math.min(Math.max(lastStart + 0.8, contentEnd - back - 0.4), contentEnd - back * 0.9), FULL_VIEW);
   }
 
-  const keys: CameraKey[] = [{ t: start, from: FULL_VIEW, to: FULL_VIEW }];
-  for (const target of targets) {
-    const prev = keys[keys.length - 1];
-    keys.push({ t: target.t, from: viewDuring(prev, target.t), to: target.to });
-  }
+  const keys: CameraKey[] = [{ t: start, dur: 0, from: FULL_VIEW, to: FULL_VIEW }];
+  for (const target of targets) keys.push(moveFrom(keys[keys.length - 1], target.t, target.to));
   return keys;
 }
 
@@ -200,7 +277,12 @@ export function planCamera(elements: Focusable[], start: number, contentEnd: num
  * When `impacts` contains a collision/shake timestamp within 0.44s of `t`, adds
  * a crisp damped micro camera-shake strictly clamped inside board bounds.
  */
-export function cameraAt(keys: readonly CameraKey[], t: number, opts?: { still?: boolean; impacts?: readonly number[]; track?: [number, number] }): Rect {
+export function cameraAt(
+  keys: readonly CameraKey[],
+  t: number,
+  /** `track`: a moving element to lean towards, and how strongly (0..1, fading in and out with its motion). */
+  opts?: { still?: boolean; impacts?: readonly number[]; track?: readonly [x: number, y: number, weight?: number] },
+): Rect {
   if (!keys.length || t <= keys[0].t) return keys[0]?.from ?? FULL_VIEW;
   let lo = 0;
   let hi = keys.length - 1;
@@ -214,12 +296,12 @@ export function cameraAt(keys: readonly CameraKey[], t: number, opts?: { still?:
   if (opts?.still) return view;
   const elapsed = t - key.t;
   // Smooth micro-push during zoomed-in holds; starts and ends at 0 so transitions are seamless.
-  if (elapsed > MOVE_TIME && key.to.w < BOARD_W - 10) {
+  if (elapsed > key.dur && key.to.w < BOARD_W - 10) {
     const next = keys[lo + 1];
-    const holdDur = next ? Math.max(0.2, next.t - (key.t + MOVE_TIME)) : 4;
-    if (holdDur >= 0.4) {
-      const holdFrac = clamp01((elapsed - MOVE_TIME) / holdDur);
-      const env = Math.sin(Math.PI * holdFrac);
+    const holdDur = next ? Math.max(0.2, next.t - (key.t + key.dur)) : 6;
+    if (holdDur >= 0.8) {
+      const holdFrac = clamp01((elapsed - key.dur) / holdDur);
+      const env = 0.5 - 0.5 * Math.cos(2 * Math.PI * holdFrac);
       const minW = BOARD_W / MAX_ZOOM;
       const targetW = Math.max(minW, view.w * (1 - 0.048 * env));
       const targetH = targetW / ASPECT;
@@ -232,11 +314,11 @@ export function cameraAt(keys: readonly CameraKey[], t: number, opts?: { still?:
   }
   // Subtle cinematographer pan bias toward actively moving actors (launch, collide, move, attract, repel) when zoomed in.
   if (opts?.track && view.w < BOARD_W - 20) {
-    const [tx, ty] = opts.track;
+    const [tx, ty, weight = 1] = opts.track;
     const cx = view.x + view.w / 2;
     const cy = view.y + view.h / 2;
-    const ncx = cx + (tx - cx) * 0.16;
-    const ncy = cy + (ty - cy) * 0.16;
+    const ncx = cx + (tx - cx) * 0.16 * weight;
+    const ncy = cy + (ty - cy) * 0.16 * weight;
     view = {
       x: Math.min(Math.max(0, ncx - view.w / 2), BOARD_W - view.w),
       y: Math.min(Math.max(0, ncy - view.h / 2), BOARD_H - view.h),
@@ -255,7 +337,7 @@ export function cameraAt(keys: readonly CameraKey[], t: number, opts?: { still?:
         const decay = Math.exp(-7.5 * dt);
         const env = Math.sin(Math.PI * (dt / 0.44));
         sx += 10 * decay * Math.sin(48 * dt);
-        sy += 6.5 * decay * Math.cos(41 * dt);
+        sy += 6.5 * decay * Math.sin(41 * dt + 0.4) * Math.min(1, dt / 0.03);
         active = Math.max(active, env);
       }
     }

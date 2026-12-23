@@ -6,28 +6,34 @@
 
 export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
+/**
+ * Starts and stops with no jolt at all: zero speed and zero acceleration at both
+ * ends. It's how a hand moves from one point to another (a minimum-jerk path),
+ * and what 3Blue1Brown's animations use for everything.
+ */
+export const smooth = (x: number) => {
+  const u = clamp01(x);
+  return u * u * u * (10 + u * (6 * u - 15));
+};
+
 export const easeOutCubic = (x: number) => 1 - (1 - x) ** 3;
 
 export const easeInOutCubic = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 
-/** Silky cinema deceleration (gentler landing than cubic). */
+/** A long, gentle landing. */
 export const easeOutQuint = (x: number) => 1 - (1 - x) ** 5;
 
-/** Buttery cinema S-curve for smooth virtual camera glides. */
-export const easeInOutQuint = (x: number) => (x < 0.5 ? 16 * x ** 5 : 1 - (-2 * x + 2) ** 5 / 2);
-
-/** Damped spring overshoot: natural, energetic arrival without stiffness. */
+const DECAY = 7;
+const SWING = 8.6;
+/**
+ * A spring let go from rest: gathers speed, overshoots by about 8% and settles,
+ * all within x = 0..1. This is the exact solution of a damped spring, so any
+ * moment of it can be worked out directly.
+ */
 export const springOut = (x: number) => {
   if (x <= 0) return 0;
   if (x >= 1) return 1;
-  return 1 - Math.exp(-6.2 * x) * Math.cos(10.5 * x);
-};
-
-/** Playful slight rotation settle when a sticky note slaps onto the board (degrees). */
-export const noteTilt = (p: number, span = 0.34) => {
-  if (p >= span) return -0.8;
-  const u = clamp01(p / span);
-  return -6.5 + 5.7 * springOut(u);
+  return 1 - Math.exp(-DECAY * x) * (Math.cos(SWING * x) + (DECAY / SWING) * Math.sin(SWING * x));
 };
 
 /** Overshoots a little past 1 before settling: things "pop" into place. */
@@ -40,11 +46,8 @@ export const easeOutBack = (x: number) => {
 /** Drawing progress: the hand speeds up and slows down, but never stalls. */
 export const drawEase = (x: number) => 0.32 * x + 0.68 * easeInOutCubic(x);
 
-/** Scale for an element popping in during the first `span` of its drawing (0.55 → ~1.06 → 1). */
-export const popScale = (p: number, span = 0.32) => (p >= span ? 1 : 0.52 + 0.48 * springOut(clamp01(p / span)));
-
-/** Brief bump when the narration points at something: 1 → 1 + amount → 1. */
-export const bumpScale = (phase: number, amount = 0.085) => (phase <= 0 || phase >= 1 ? 1 : 1 + amount * Math.sin(Math.PI * phase));
+/** Brief bump when the narration points at something: up quickly, down gently. */
+export const bumpScale = (phase: number, amount = 0.085) => (phase <= 0 || phase >= 1 ? 1 : 1 + amount * Math.sin(Math.PI * phase ** 0.7) ** 1.5);
 
 /** Volume-preserving squash & stretch: k > 0 widens/flattens, k < 0 stretches tall. */
 export function squashStretch(k: number): [number, number] {

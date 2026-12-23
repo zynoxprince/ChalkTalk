@@ -1,5 +1,5 @@
 import type { MotionKind } from "@/lib/lesson/schema";
-import { clamp01, easeInOutCubic, easeOutBack, easeOutCubic, easeOutQuint, squashStretch } from "./anim";
+import { clamp01, easeInOutCubic, easeOutBack, easeOutCubic, easeOutQuint, smooth, springOut, squashStretch } from "./anim";
 
 /**
  * Demonstrations & choreographic physics: elements orbit, spin, swing, glide,
@@ -30,7 +30,7 @@ export interface MotionSpec {
   toBox?: Box;
   /** Target id of `to` (used by timeline to trigger reciprocal impact/morph reactions). */
   toId?: string;
-  /** Size factor for `grow`. */
+  /** Size factor for `grow`; angle in degrees for `tilt`. */
   factor?: number;
 }
 
@@ -43,6 +43,35 @@ export interface TimedMotion extends MotionSpec {
 export const COLLIDE_IMPACT_TIME = 0.52;
 export const MORPH_BURST_TIME = 0.62;
 export const EXPLODE_BURST_TIME = 0.18;
+
+/** How fast things fall (board units per second squared), and how much of its speed a bounce keeps. */
+const GRAVITY = 2500;
+const BOUNCINESS = 0.42;
+/** Where the floor is, for things that fall without anything to land on. */
+const FLOOR = 868;
+
+/** Seconds from the start of a `drop` until it first lands. */
+export const fallTime = (height: number) => Math.sqrt((2 * Math.max(0, height)) / GRAVITY);
+
+/** Height above the landing place, and the time since the last landing, while something falls from `height` and bounces to rest. */
+function falling(height: number, s: number): { above: number; landed: number; hit: number } {
+  let t = s - fallTime(height);
+  if (t < 0) return { above: height - 0.5 * GRAVITY * s * s, landed: -1, hit: 0 };
+  // Each bounce starts with a fraction of the speed of the one before.
+  let v = Math.sqrt(2 * GRAVITY * height) * BOUNCINESS;
+  let hit = 1;
+  for (let i = 0; i < 4 && v > 60; i++) {
+    const air = (2 * v) / GRAVITY;
+    if (t < air) return { above: v * t - 0.5 * GRAVITY * t * t, landed: t, hit };
+    t -= air;
+    hit = v / Math.sqrt(2 * GRAVITY * height);
+    v *= BOUNCINESS;
+  }
+  return { above: 0, landed: t, hit: hit * BOUNCINESS };
+}
+
+/** Longer trips take longer, though not in proportion. */
+const tripTime = (distance: number) => Math.min(1.8, Math.max(0.8, 0.62 + distance / 950));
 
 /** Seconds for one orbit, one spin turn, one swing, one bounce, one float, one breath. */
 const ORBIT_PERIOD = 6.6;
@@ -88,6 +117,8 @@ export interface MotionFrame {
   turn?: string;
   opacity?: number;
   effects?: MotionEffect[];
+  /** How far `move` has carried it. */
+  offset?: Pt;
 }
 
 /**
@@ -220,22 +251,58 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
         scaleY *= pulse;
         break;
       }
-      case "move": {
+      case "move":
+      case "swap": {
         if (!m.toBox) break;
-        const dest = edgeToward(m.toBox, c, Math.max(bbox.w, bbox.h) / 2 + 8);
-        const k = still ? 1 : easeInOutCubic(Math.min(1, s / 1.25));
-        dx += (dest[0] - c[0]) * k;
-        dy += (dest[1] - c[1]) * k;
-        // Gentle buoyant arc + subtle squash-and-stretch mid-glide.
-        if (!still && k > 0 && k < 1) {
+        // A move stops beside its destination; a swap takes the other one's place.
+        const dest = m.type === "swap" ? centerOf(m.toBox) : edgeToward(m.toBox, c, Math.max(bbox.w, bbox.h) / 2 + 8);
+        const [vx, vy] = [dest[0] - c[0], dest[1] - c[1]];
+        const dist = Math.hypot(vx, vy) || 1;
+        const k = still ? 1 : smooth(s / tripTime(dist));
+        dx += vx * k;
+        dy += vy * k;
+        if (k > 0 && k < 1) {
+          // Carried in an arc. Two things swapping places bow to opposite sides, so they pass each other.
           const arc = Math.sin(Math.PI * k);
-          dy -= arc * 18;
-          const [sx, sy] = squashStretch(arc * 0.055);
+          const bow = m.type === "swap" ? Math.max(60, Math.min(170, dist * 0.32)) : Math.min(46, 12 + dist * 0.05);
+          const side = m.type === "swap" ? [vy / dist, -vx / dist] : [0, -1];
+          dx += side[0] * bow * arc;
+          dy += side[1] * bow * arc;
+          const [sx, sy] = squashStretch(arc * 0.05);
           scaleX *= sx;
           scaleY *= sy;
         }
         break;
       }
+      case "drop": {
+        const landing = m.toBox ? m.toBox.y - 4 : FLOOR;
+        const height = Math.max(0, landing - (bbox.y + bbox.h));
+        const slide = m.toBox ? centerOf(m.toBox)[0] - c[0] : 0;
+        if (still) {
+          dx += slide;
+          dy += height;
+          break;
+        }
+        const { above, landed, hit } = falling(height, s);
+        dx += slide * smooth(s / Math.max(0.2, fallTime(height)));
+        dy += height - above;
+        if (landed >= 0 && landed < 0.26) {
+          const [sx, sy] = squashStretch(0.24 * hit * Math.sin(Math.PI * Math.min(1, landed / 0.13)) * Math.exp(-landed * 7));
+          scaleX *= sx;
+          scaleY *= sy;
+          // Squashed against what it landed on, not about its middle.
+          dy += (bbox.h / 2) * (1 - sy);
+        } else if (landed < 0) {
+          const [sx, sy] = squashStretch(-0.07 * clamp01(s / Math.max(0.1, fallTime(height))));
+          scaleX *= sx;
+          scaleY *= sy;
+        }
+        break;
+      }
+      case "tilt":
+        rot += (m.factor ?? 23.5) * (still ? 1 : springOut(s / 1.3));
+        pivot ??= centerOf(drawing);
+        break;
       case "collide": {
         if (!m.toBox) break;
         const hit = edgeToward(m.toBox, c, Math.min(bbox.w, bbox.h) * 0.32);
@@ -384,7 +451,7 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
         break;
       }
       case "grow": {
-        const k = still ? 1 : easeOutBack(Math.min(1, s / 1.1));
+        const k = still ? 1 : springOut(s / 1.3);
         const sc = 1 + ((m.factor ?? 1.6) - 1) * k;
         scaleX *= sc;
         scaleY *= sc;
@@ -554,6 +621,7 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
     turn,
     opacity: outOpacity,
     effects: effects.length ? effects : undefined,
+    offset: dx || dy ? [dx, dy] : undefined,
   };
 }
 
