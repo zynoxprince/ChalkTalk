@@ -15,6 +15,7 @@ import type { Action, Scene } from "@/lib/lesson/schema";
 import type { SavedLesson } from "@/lib/lesson/saved";
 import { compileTimeline, estimateDuration, type AudioInfo } from "@/lib/board/timeline";
 import { frameAt, sceneIndexAt } from "@/lib/board/state";
+import { ALGOS, SIM_CATEGORIES, SIMS, type SimCategory, type SimInfo } from "@/lib/board/sims";
 import { BOARD_THEMES, THEME_ORDER, type BoardTheme } from "@/lib/board/themes";
 import { LessonPlayer } from "@/lib/player/player";
 import { usePlayerClock, usePlayerStatus, usePlayhead } from "@/lib/player/usePlayback";
@@ -41,54 +42,45 @@ function labAction(partial: Partial<Action> & { id: string; kind: Action["kind"]
   };
 }
 
-type LabCategory = "All" | "AI & CS" | "Physics" | "Space" | "Biology" | "Econ & Earth";
-const LAB_CATEGORIES: LabCategory[] = ["All", "AI & CS", "Physics", "Space", "Biology", "Econ & Earth"];
+type LabCategory = "All" | SimCategory;
+const LAB_CATEGORIES: LabCategory[] = ["All", ...SIM_CATEGORIES];
 
 interface LabPreset {
   id: string;
   label: string;
-  category: Exclude<LabCategory, "All">;
+  category: SimCategory;
   title: string;
   topic: string;
   action: Action;
 }
 
-const LAB_PRESETS: LabPreset[] = [
-  { id: "attention", label: "LLM Self-Attention", category: "AI & CS", title: "Transformer Self-Attention", topic: "how do large language models work", action: labAction({ id: "l1", kind: "algo", expr: "attention", items: ["The", "cat", "sat", "on", "the", "mat"], color: "purple" }) },
-  { id: "heart_pump", label: "Heart & ECG", category: "Biology", title: "Four-Chamber Heart & ECG", topic: "how does the human heart pump blood", action: labAction({ id: "l27", kind: "sim", expr: "heart_pump", color: "red" }) },
-  { id: "greenhouse", label: "Greenhouse Effect", category: "Econ & Earth", title: "Greenhouse Effect & Infrared Heat", topic: "how does the greenhouse effect warm Earth", action: labAction({ id: "l28", kind: "sim", expr: "greenhouse", color: "orange" }) },
-  { id: "blockchain", label: "Blockchain Ledger", category: "AI & CS", title: "Cryptographic Blockchain Tamper Proof", topic: "how does blockchain work", action: labAction({ id: "l29", kind: "sim", expr: "blockchain", color: "green" }) },
-  { id: "encryption", label: "End-to-End Crypto", category: "AI & CS", title: "Public-Key Encryption Pipeline", topic: "how does encryption protect messages", action: labAction({ id: "l23", kind: "sim", expr: "encryption", color: "purple" }) },
-  { id: "rocket_staging", label: "Rocket Staging", category: "Space", title: "Multi-Stage Orbital Rocket Launch", topic: "how do rockets reach orbit", action: labAction({ id: "l24", kind: "sim", expr: "rocket_staging", color: "blue" }) },
-  { id: "mitosis", label: "Cell Mitosis", category: "Biology", title: "Cell Division (Mitosis)", topic: "how do cells divide in mitosis", action: labAction({ id: "l25", kind: "sim", expr: "mitosis", color: "green" }) },
-  { id: "atom_orbitals", label: "Quantum Orbitals", category: "Physics", title: "Quantum Photon Jumps", topic: "how do electrons orbit atoms", action: labAction({ id: "l26", kind: "sim", expr: "atom_orbitals", color: "purple" }) },
-  { id: "neural_backprop", label: "Neural Backprop", category: "AI & CS", title: "Neural Backpropagation", topic: "how do neural networks learn with backpropagation", action: labAction({ id: "l2", kind: "sim", expr: "neural_backprop", color: "purple" }) },
-  { id: "double_slit", label: "Double-Slit Quantum", category: "Physics", title: "Quantum Double-Slit Interference", topic: "how does the double slit experiment work", action: labAction({ id: "l3", kind: "sim", expr: "double_slit", color: "blue" }) },
-  { id: "sound_longitudinal", label: "Sound Compression", category: "Physics", title: "Longitudinal Sound Waves", topic: "how do sound waves travel through air", action: labAction({ id: "l4", kind: "sim", expr: "sound_longitudinal", color: "blue" }) },
-  { id: "blackhole_lensing", label: "Gravitational Lensing", category: "Space", title: "Black Hole Gravitational Lensing", topic: "how do black holes bend light", action: labAction({ id: "l5", kind: "sim", expr: "blackhole_lensing", color: "orange" }) },
-  { id: "solar", label: "Kepler Solar System", category: "Space", title: "Keplerian Orbital System", topic: "what is the speed of gravity", action: labAction({ id: "l6", kind: "solar", items: ["Sun", "Mercury", "Venus", "Earth", "Mars"], expr: "disappear", color: "orange" }) },
-  { id: "dna_replication", label: "DNA Replication", category: "Biology", title: "DNA Helicase Replication Fork", topic: "how does DNA replicate", action: labAction({ id: "l7", kind: "sim", expr: "dna_replication", color: "green" }) },
-  { id: "photosynthesis", label: "Photosynthesis", category: "Biology", title: "Chloroplast Photosynthesis", topic: "how does photosynthesis work", action: labAction({ id: "l8", kind: "sim", expr: "photosynthesis", color: "green" }) },
-  { id: "immune", label: "Immune Defense", category: "Biology", title: "Antibodies vs Viruses", topic: "how does the immune system fight viruses", action: labAction({ id: "l9", kind: "sim", expr: "immune", color: "green" }) },
-  { id: "supply_demand", label: "Supply & Demand", category: "Econ & Earth", title: "Market Equilibrium Shift", topic: "how do supply and demand set prices", action: labAction({ id: "l10", kind: "sim", expr: "supply_demand", color: "green" }) },
-  { id: "tectonics", label: "Plate Tectonics", category: "Econ & Earth", title: "Oceanic Subduction & Magma", topic: "what causes earthquakes and volcanoes", action: labAction({ id: "l11", kind: "sim", expr: "tectonics", color: "red" }) },
-  { id: "concentric", label: "Earth Cutaway", category: "Econ & Earth", title: "Earth Concentric Layers", topic: "what are the layers of the Earth", action: labAction({ id: "l12", kind: "diagram", expr: "concentric", items: ["Inner Core", "Outer Core", "Mantle", "Crust", "Atmosphere"], color: "orange" }) },
-  { id: "stack", label: "3D AI Stack", category: "AI & CS", title: "3D Isometric Architecture Stack", topic: "how is modern AI software stack layered", action: labAction({ id: "l13", kind: "diagram", expr: "stack", items: ["User App", "LLM Agents", "Weights & Attention", "GPU Kernels", "Silicon"], color: "blue" }) },
-  { id: "sort", label: "Live Sorting", category: "AI & CS", title: "Step-by-Step Bubble Sort", topic: "how do sorting algorithms work", action: labAction({ id: "l14", kind: "algo", expr: "sort", items: ["64", "28", "72", "18", "52", "36"], color: "blue" }) },
-  { id: "search", label: "Binary Search", category: "AI & CS", title: "Binary Search Narrowing", topic: "how does binary search work", action: labAction({ id: "l15", kind: "algo", expr: "search", items: ["4", "11", "18", "25", "32", "41", "53", "67"], color: "green" }) },
-  { id: "grid_warp", label: "Matrix Warp", category: "Physics", title: "2D Linear Transformation", topic: "how do matrices transform space", action: labAction({ id: "l16", kind: "sim", expr: "grid_warp", color: "blue" }) },
-  { id: "doppler", label: "Doppler Shift", category: "Physics", title: "Doppler Wave Compression", topic: "how does the Doppler effect work", action: labAction({ id: "l17", kind: "sim", expr: "doppler", color: "orange" }) },
-  { id: "pendulum_wave", label: "Pendulum Wave", category: "Physics", title: "Harmonic Pendulum Wave", topic: "why do pendulums create harmonic waves", action: labAction({ id: "l18", kind: "sim", expr: "pendulum_wave", color: "purple" }) },
-  { id: "gravity_well", label: "Gravity Well", category: "Space", title: "3D Spacetime Gravity Funnel", topic: "how does general relativity curve spacetime", action: labAction({ id: "l19", kind: "sim", expr: "gravity_well", color: "purple" }) },
-  { id: "prism", label: "Prism Dispersion", category: "Physics", title: "Spectral Light Refraction", topic: "why does a prism split white light into a rainbow", action: labAction({ id: "l20", kind: "field", expr: "prism", color: "blue" }) },
-  { id: "tangent", label: "Calculus Tangent", category: "Physics", title: "Sliding Derivative Tangent", topic: "what is a derivative in calculus", action: labAction({ id: "l21", kind: "plot", text: "y = x²", expr: "x^2; -2..2 tangent", color: "blue" }) },
-  { id: "spectrum", label: "EM Spectrum", category: "Physics", title: "Electromagnetic Spectrum", topic: "what is the electromagnetic spectrum", action: labAction({ id: "l22", kind: "spectrum", items: ["Radio", "Infrared", "Visible", "UV", "X-Ray", "Gamma"], expr: "Visible", color: "purple" }) },
+/** Live pieces that aren't simulations of their own: diagrams, orbits, a spectrum, a graph. */
+const OTHER_PRESETS: LabPreset[] = [
+  { id: "solar", label: "Solar System", category: "Space", title: "Planets on Their Orbits", topic: "What is the speed of gravity?", action: labAction({ id: "solar", kind: "solar", items: ["Sun", "Mercury", "Venus", "Earth", "Mars"], expr: "disappear", color: "orange" }) },
+  { id: "concentric", label: "Earth Cutaway", category: "Earth", title: "The Layers of the Earth", topic: "What are the layers of the Earth?", action: labAction({ id: "concentric", kind: "diagram", expr: "concentric", items: ["Inner Core", "Outer Core", "Mantle", "Crust", "Atmosphere"], color: "orange" }) },
+  { id: "stack", label: "3D AI Stack", category: "AI & CS", title: "The Layers of an AI App", topic: "How is a modern AI app built?", action: labAction({ id: "stack", kind: "diagram", expr: "stack", items: ["User App", "LLM Agents", "Weights & Attention", "GPU Kernels", "Silicon"], color: "blue" }) },
+  { id: "prism", label: "Prism", category: "Physics", title: "White Light Splits into Colours", topic: "Why does a prism split white light into a rainbow?", action: labAction({ id: "prism", kind: "field", expr: "prism", color: "blue" }) },
+  { id: "tangent", label: "Sliding Tangent", category: "Maths & Money", title: "A Derivative Is a Slope", topic: "What is a derivative in calculus?", action: labAction({ id: "tangent", kind: "plot", text: "y = x²", expr: "x^2; -2..2 tangent", color: "blue" }) },
+  { id: "spectrum", label: "EM Spectrum", category: "Physics", title: "The Electromagnetic Spectrum", topic: "What is the electromagnetic spectrum?", action: labAction({ id: "spectrum", kind: "spectrum", items: ["Radio", "Infrared", "Visible", "UV", "X-Ray", "Gamma"], expr: "Visible", color: "purple" }) },
 ];
 
+/** What the algorithm visualisers work on in the Lab. */
+const ALGO_ITEMS: Record<string, string[]> = {
+  attention: ["The", "cat", "sat", "on", "the", "mat"],
+  sort: ["64", "28", "72", "18", "52", "36"],
+  search: ["4", "11", "18", "25", "32", "41", "53", "67"],
+  merge_sort: ["38", "27", "43", "3", "9", "82", "10", "51"],
+  hash_table: ["Ada", "Ben", "Cleo", "Dan", "Eve", "Finn"],
+};
+
+const fromCatalogue = (kind: "sim" | "algo", list: readonly SimInfo[]): LabPreset[] =>
+  list.map(({ id, label, category, title, topic, color }) => ({ id, label, category, title, topic, action: labAction({ id, kind, expr: id, color, items: ALGO_ITEMS[id] ?? null }) }));
+
+const LAB_PRESETS: LabPreset[] = [...fromCatalogue("algo", ALGOS), ...fromCatalogue("sim", SIMS), ...OTHER_PRESETS];
+
 /**
- * ChalkTalk 5.3 Animation Studio & Interactive Simulation Lab.
- * Switch between full choreographed Movie Studio playback and the Interactive Lab
- * to directly manipulate 29 live simulations at 60fps!
+ * The engine without any AI: "Movie Studio" plays a hand-written lesson, and the
+ * Sim Lab lets you browse every live simulation and change it by hand.
  */
 export default function Playground() {
   const [studioMode, setStudioMode] = useState<"movie" | "lab">("movie");

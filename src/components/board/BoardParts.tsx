@@ -9,11 +9,13 @@ import type { Part } from "@/lib/board/layout";
 import type { MotionEffect, MotionFrame } from "@/lib/board/motion";
 import { lengthOf, pointAlong } from "@/lib/board/path";
 import { linesWritten } from "@/lib/board/pen";
+import { mulberry32, reflect } from "@/lib/board/random";
 import { textWidth } from "@/lib/board/text";
 import { BOARD_THEMES, resolveThemeColor, type ThemePalette } from "@/lib/board/themes";
 import type { TimedElement } from "@/lib/board/timeline";
 import { SemanticIconFX, semanticIconIdle } from "./LivingDecor";
 import { hasRichActor, RichActor } from "./RichActors";
+import { DrawnSim, isDrawn } from "./sims";
 import { MachineView, SimView, SolarView, SpectrumView } from "./Simulations";
 import { AlgoView, DiagramView } from "./SimulationsExtra";
 
@@ -52,23 +54,6 @@ const BEAD_TAIL = 84;
 /** Plot curve tracer timing. */
 const TRACER_EVERY = 3.4;
 const TRACER_TRAVEL = 1.8;
-
-/** Deterministic pseudo-random numbers (particles start in the same places every time). */
-function mulberry32(seed: number) {
-  let a = seed | 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Bounces a coordinate back and forth inside [0, length]. */
-const reflect = (v: number, length: number) => {
-  const m = ((v % (2 * length)) + 2 * length) % (2 * length);
-  return m <= length ? m : 2 * length - m;
-};
 
 type ParticlesPart = Extract<Part, { type: "particles" }>;
 const particleCache = new WeakMap<
@@ -1355,10 +1340,12 @@ function PartView({
     case "spectrum":
       return <SpectrumView part={part} lp={lp} since={since} palette={palette} still={still} uid={clipId} explore={explore} />;
     case "sim":
+      if (isDrawn(part.mode)) return <DrawnSim part={part} lp={lp} since={since} palette={palette} still={still} uid={clipId} explore={explore} />;
       return <SimView part={part} lp={lp} since={since} palette={palette} still={still} uid={clipId} explore={explore} />;
     case "diagram":
       return <DiagramView part={part} lp={lp} since={since} palette={palette} still={still} explore={explore} />;
     case "algo":
+      if (isDrawn(part.mode)) return <DrawnSim part={part} lp={lp} since={since} palette={palette} still={still} uid={clipId} explore={explore} />;
       return <AlgoView part={part} lp={lp} since={since} palette={palette} still={still} explore={explore} />;
     case "formula": {
       // 3Blue1Brown-style color-coded mathematical formula where each variable gets its own semantic hue!

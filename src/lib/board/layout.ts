@@ -29,6 +29,7 @@ import { iconNodes, resolveIcon, type IconNode } from "./icons";
 import { parsePlot } from "./expr";
 import type { MotionSpec } from "./motion";
 import { hatchFill, roughCurve, roughEllipse, roughLine, roughLinear, roughPath, roughRect, seedFrom, type RoughPath } from "./rough";
+import { pickAlgo, pickSim, simInfo, type AlgoMode, type SimMode } from "./sims";
 import { parseSketch } from "./sketch";
 import { fitText, textWidth } from "./text";
 
@@ -296,39 +297,14 @@ export type Part =
       a: number;
       b: number;
     }
-  /** Unified 60fps interactive textbook simulator (18 physics, math, economics & biology simulations). */
+  /** One of the live simulations (see sims.ts). */
   | {
       type: "sim";
       x: number;
       y: number;
       w: number;
       h: number;
-      mode:
-        | "chain_reaction"
-        | "immune"
-        | "circuit"
-        | "fluid"
-        | "grid_warp"
-        | "pendulum_wave"
-        | "doppler"
-        | "diffusion"
-        | "gravity_well"
-        | "ecosystem"
-        | "dna_replication"
-        | "blackhole_lensing"
-        | "photosynthesis"
-        | "supply_demand"
-        | "sound_longitudinal"
-        | "double_slit"
-        | "tectonics"
-        | "neural_backprop"
-        | "mitosis"
-        | "atom_orbitals"
-        | "rocket_staging"
-        | "encryption"
-        | "heart_pump"
-        | "greenhouse"
-        | "blockchain";
+      mode: SimMode;
       color: string;
       tint: string;
       wash: string;
@@ -357,7 +333,7 @@ export type Part =
       y: number;
       w: number;
       h: number;
-      mode: "sort" | "search" | "attention" | "queue" | "tree";
+      mode: AlgoMode;
       items: string[];
       color: string;
       tint: string;
@@ -1781,65 +1757,15 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || safeBands.join(" – "), bbox: r, parts, natural: 1.4, slideIn: "up", ambient: true })];
     }
     case "sim": {
-      // Unified 60fps interactive textbook simulator (18 iconic physics, math, economics & biology simulations).
       const r = inset(rect, 10);
       const capH = text ? Math.min(46, r.h * 0.19) : 0;
       const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH - (text ? 8 : 0) };
-      const spec = `${a.expr ?? ""} ${text}`.toLowerCase();
-      const mode: Extract<Part, { type: "sim" }>["mode"] = /heart[\s_-]*pump|cardiac|ventricle|atrium|circulat|blood[\s_-]*flow|heartbeat|ecg/.test(spec)
-        ? "heart_pump"
-        : /greenhouse|global[\s_-]*warm|climate[\s_-]*change|co2[\s_-]*trap|carbon[\s_-]*blanket|infrared[\s_-]*trap/.test(spec)
-          ? "greenhouse"
-          : /blockchain|ledger|merkle|bitcoin|ethereum|hash[\s_-]*chain|decentraliz|tamper/.test(spec)
-            ? "blockchain"
-            : /mitosis|cell[\s_-]*divi|cytokinesis|chromosome|anaphase|metaphase/.test(spec)
-              ? "mitosis"
-        : /orbital|bohr|energy[\s_-]*level|photon[\s_-]*jump|electron[\s_-]*shell|atom[\s_-]*orbit/.test(spec)
-          ? "atom_orbitals"
-          : /rocket|stag(?:e|ing)|launch[\s_-]*orbit|booster|escape[\s_-]*veloc/.test(spec)
-            ? "rocket_staging"
-            : /encrypt|crypt|cipher|public[\s_-]*key|private[\s_-]*key|https|tls|rsa|aes/.test(spec)
-              ? "encryption"
-              : /dna|replicat|helicase|unzip|strand/.test(spec)
-                ? "dna_replication"
-        : /lens|einstein|bending\s*light|blackhole_lensing/.test(spec)
-          ? "blackhole_lensing"
-          : /photosynth|chloroplast|glucose|atp/.test(spec)
-            ? "photosynthesis"
-            : /supply|demand|equilibr.*price|market|econom/.test(spec)
-              ? "supply_demand"
-              : /longitudinal|compress|rarefact|sound\s*molecul|air\s*wave/.test(spec)
-                ? "sound_longitudinal"
-                : /double[\s_-]*slit|quantum[\s_-]*slit|young|fringe|photon[\s_-]*slit/.test(spec)
-                  ? "double_slit"
-                  : /tectonic|plate|subduct|volcano|magma|earthquake|crust/.test(spec)
-                    ? "tectonics"
-                    : /backprop|gradient|loss|train.*net|weight\s*update/.test(spec)
-                      ? "neural_backprop"
-                      : /chain|fission|nuclear|domino|cascade/.test(spec)
-                        ? "chain_reaction"
-                        : /immune|vaccine|antibod|virus|pathogen|cell|white blood/.test(spec)
-                          ? "immune"
-                          : /circuit|current|voltage|resistor|ohm|electron|wire|bulb/.test(spec)
-                            ? "circuit"
-                            : /fluid|bernoulli|pipe|flow|venturi|aerodyn|pressure/.test(spec)
-                              ? "fluid"
-                              : /grid|matrix|linear|transform|shear|basis|eigen|vector space/.test(spec)
-                                ? "grid_warp"
-                                : /pendulum|harmonic|oscillat|metronome/.test(spec)
-                                  ? "pendulum_wave"
-                                  : /doppler|siren|redshift|blueshift|ambulance|frequency shift/.test(spec)
-                                    ? "doppler"
-                                    : /diffus|osmos|membrane|concentrat|equilibr|entropy/.test(spec)
-                                      ? "diffusion"
-                                      : /gravity|well|funnel|spacetime|orbit|marble/.test(spec)
-                                        ? "gravity_well"
-                                        : "ecosystem";
+      const mode = pickSim(a.expr, text);
       const parts: Part[] = [
         { type: "sim", x: box.x, y: box.y, w: box.w, h: box.h, mode, color, tint: tintOf(a.color, "blue"), wash: washOf(a.color, "blue"), a: 0, b: text ? 0.84 : 1 },
       ];
       if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG }).part, a: 0.72, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || mode.replace(/_/g, " "), bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || (simInfo(mode)?.label ?? mode), bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
     }
     case "diagram": {
       // Layered cutaway sphere/rings (Earth, cell, atom, atmosphere) OR 3D isometric exploded stack (OSI, software, cake, geology).
@@ -1866,17 +1792,8 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       const r = inset(rect, 10);
       const capH = text ? Math.min(44, r.h * 0.18) : 0;
       const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH - (text ? 8 : 0) };
-      const spec = `${a.expr ?? ""} ${text}`.toLowerCase();
-      const mode: Extract<Part, { type: "algo" }>["mode"] = /attention|transformer|llm|token|gpt|self.?att/.test(spec)
-        ? "attention"
-        : /search|binary|bisect|find|lookup/.test(spec)
-          ? "search"
-          : /queue|stack|fifo|lifo|buffer|pipeline/.test(spec)
-            ? "queue"
-            : /tree|bst|branch|decision|hierarch|dfs|bfs/.test(spec)
-              ? "tree"
-              : "sort";
-      const raw = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 7);
+      const mode = pickAlgo(a.expr, text);
+      const raw = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 8);
       const items =
         raw.length >= 2
           ? raw
