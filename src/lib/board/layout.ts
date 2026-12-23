@@ -19,7 +19,7 @@ import {
 import { countsUp, parseNumber, type NumberParts } from "./anim";
 import { iconNodes, resolveIcon, type IconNode } from "./icons";
 import { parsePlot } from "./expr";
-import type { MotionSpec } from "./motion";
+import { FLOOR, type MotionSpec } from "./motion";
 import { hatchFill, roughCurve, roughEllipse, roughLine, roughLinear, roughPath, roughRect, seedFrom, type RoughPath } from "./rough";
 import { pickAlgo, pickSim, simInfo, type AlgoMode, type SimMode } from "./sims";
 import { parseSketch } from "./sketch";
@@ -2220,7 +2220,7 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
         continue;
       }
       const destRef = to && to !== target ? to : null;
-      const e = buildMotion(a, target, mayHaveTo ? destRef : null);
+      const e = buildMotion(a, target, mayHaveTo ? destRef : null, refs);
       e.deps = [...target.ids, ...(destRef && mayHaveTo ? destRef.ids : [])];
       elements.push(e);
     } else if (isAnnotationKind(a.kind)) {
@@ -2258,7 +2258,7 @@ const NEEDS_TO = new Set<string>(["orbit", "move", "collide", "spiral_in", "morp
 const SNAPPY = new Set<string>(["collide", "launch", "morph", "fade_out", "attract", "repel", "zoom_pop", "drop", "swap", "tilt"]);
 
 /** A motion: the element itself draws only an orbit's path; the timeline applies the movement to the targets. */
-function buildMotion(a: Action, target: Ref, to: Ref | null): BoardElement {
+function buildMotion(a: Action, target: Ref, to: Ref | null, all: ReadonlyMap<string, Ref>): BoardElement {
   const T = target.bbox;
   const type = a.kind as MotionKind;
   const motion: MotionSpec = { type, targets: target.ids };
@@ -2299,6 +2299,15 @@ function buildMotion(a: Action, target: Ref, to: Ref | null): BoardElement {
     motion.toBox = to.bbox;
     motion.toId = to.ids[0];
   }
+  if (type === "drop" && !to) {
+    // It lands on whatever is below it, even something that's only drawn later.
+    const under = [...all.values()].filter((o) => !o.ids.some((id) => target.ids.includes(id)) && o.el?.kind !== "title" && Math.min(o.bbox.x + o.bbox.w, T.x + T.w) - Math.max(o.bbox.x, T.x) > T.w * 0.15 && o.bbox.y > T.y + T.h * 0.55);
+    motion.floor = Math.min(FLOOR, ...under.map((o) => o.bbox.y - 4));
+    if (motion.floor - (T.y + T.h) < 40) {
+      motion.floor = T.y + T.h;
+      motion.hop = 130;
+    }
+  }
   if (type === "tilt") {
     const deg = Number(String(a.expr ?? "").match(/-?\d+(?:\.\d+)?/)?.[0]);
     motion.factor = Number.isFinite(deg) && deg !== 0 ? clamp(deg, -180, 180) : 23.5;
@@ -2308,7 +2317,7 @@ function buildMotion(a: Action, target: Ref, to: Ref | null): BoardElement {
     motion.factor = Number.isFinite(f) && f > 0 ? clamp(f, 0.3, 2.5) : 1.6;
   }
   // The camera should see where it's going, too.
-  const path = to ? union([T, to.bbox]) : type === "drop" ? { ...T, h: Math.max(T.h, BOARD_H - 24 - T.y) } : T;
+  const path = to ? union([T, to.bbox]) : type === "drop" ? { ...T, h: Math.max(T.h, (motion.floor ?? FLOOR) - T.y) } : T;
   return el({ ...base, bbox: path, parts: [], natural: SNAPPY.has(type) ? 0.15 : 0.3, motion });
 }
 

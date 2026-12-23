@@ -32,6 +32,10 @@ export interface MotionSpec {
   toId?: string;
   /** Size factor for `grow`; angle in degrees for `tilt`. */
   factor?: number;
+  /** Where a `drop` without a destination comes to rest: the top of whatever is below it. */
+  floor?: number;
+  /** A `drop` with nowhere to fall is tossed up this high first. */
+  hop?: number;
 }
 
 export interface TimedMotion extends MotionSpec {
@@ -48,7 +52,7 @@ export const EXPLODE_BURST_TIME = 0.18;
 const GRAVITY = 2500;
 const BOUNCINESS = 0.42;
 /** Where the floor is, for things that fall without anything to land on. */
-const FLOOR = 868;
+export const FLOOR = 868;
 
 /** Seconds from the start of a `drop` until it first lands. */
 export const fallTime = (height: number) => Math.sqrt((2 * Math.max(0, height)) / GRAVITY);
@@ -275,17 +279,24 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
         break;
       }
       case "drop": {
-        const landing = m.toBox ? m.toBox.y - 4 : FLOOR;
-        const height = Math.max(0, landing - (bbox.y + bbox.h));
+        const landing = m.toBox ? m.toBox.y - 4 : (m.floor ?? FLOOR);
+        const down = Math.max(0, landing - (bbox.y + bbox.h));
         const slide = m.toBox ? centerOf(m.toBox)[0] - c[0] : 0;
         if (still) {
           dx += slide;
-          dy += height;
+          dy += down;
           break;
         }
-        const { above, landed, hit } = falling(height, s);
+        const hop = m.hop ?? 0;
+        const rise = fallTime(hop);
+        if (s < rise) {
+          dy -= hop * (1 - (1 - s / rise) ** 2); // thrown up, slowing as it climbs
+          break;
+        }
+        const height = down + hop;
+        const { above, landed, hit } = falling(height, s - rise);
         dx += slide * smooth(s / Math.max(0.2, fallTime(height)));
-        dy += height - above;
+        dy += down - above;
         if (landed >= 0 && landed < 0.26) {
           const [sx, sy] = squashStretch(0.24 * hit * Math.sin(Math.PI * Math.min(1, landed / 0.13)) * Math.exp(-landed * 7));
           scaleX *= sx;

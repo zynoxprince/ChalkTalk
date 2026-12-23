@@ -14,10 +14,9 @@ import { textWidth } from "@/lib/board/text";
 import { BOARD_THEMES, resolveThemeColor, type ThemePalette } from "@/lib/board/themes";
 import type { TimedElement } from "@/lib/board/timeline";
 import { SemanticIconFX, semanticIconIdle } from "./LivingDecor";
+import { DiagramView, MachineView, SolarView, SpectrumView } from "./Diagrams";
 import { hasRichActor, RichActor } from "./RichActors";
 import { LiveSim } from "./sims";
-import { MachineView, SolarView, SpectrumView } from "./Simulations";
-import { DiagramView } from "./SimulationsExtra";
 
 function local(part: Part, p: number) {
   if (part.b <= part.a) return p >= part.a ? 1 : 0;

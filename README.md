@@ -7,7 +7,7 @@ Type a topic, watch a two-minute lesson drawn and narrated just for you, and rai
 
 **[▶ Live demo](https://chalktalk-delta.vercel.app)** · [How it works](#how-it-works) · [Run it locally](#run-it-locally) · [Architecture notes](docs/ARCHITECTURE.md)
 
-<img src="docs/images/lesson.png" alt="A ChalkTalk lesson about photosynthesis: on a hand-drawn whiteboard titled 'Inside the Green Leaf', a sun, a water drop and a carbon dioxide box send arrows into a hatched chloroplast, which outputs glucose and oxygen; below are word-highlighted captions, playback controls with chapter markers, and the tutor panel with the lesson's chapters and follow-up topics" width="900">
+<img src="docs/images/lesson.png" alt="A ChalkTalk lesson about photosynthesis: on a whiteboard titled 'Inside the Green Leaf', a live chloroplast takes in sunlight, water and carbon dioxide and gives out oxygen and sugar, next to four hand-drawn labels: catch light, split water, build sugar, free oxygen; below are word-highlighted captions, playback controls with chapter markers, and the tutor panel with the lesson's chapters and follow-up topics" width="900">
 
 </div>
 
@@ -29,16 +29,16 @@ It's built for self-directed learners (high-school and university students, and 
 
 - **Chat-first**: type any topic, pick Beginner / Intermediate / Advanced, or open a ready-made lesson that starts instantly. Recent topics are remembered in your browser.
 - **~2-minute lessons**: a hook, three short chapters (one whiteboard each) and a recap — written live by an LLM.
-- **A real whiteboard**: hand-drawn, colour-hatched boxes and circles, sticky notes, ~200 line-art drawings, the tutor's **own sketches** (figures built from simple shapes when no ready-made drawing fits, like sun rays hitting the ground straight on or at a slant), arrows, step-by-step flows, cycles, timelines, function plots, bar and pie charts, comparison tables and key numbers, plus annotations (highlight, circle, underline, cross out, tick, callouts, pulse).
-- **Demonstrations, not just diagrams**: things move the way they do in real life. The Earth orbits the sun, a pendulum swings, gears turn, gas molecules jiggle (faster when hot), an object glides to where it's going and a quantity grows.
+- **A real whiteboard**: a marker (chalk or a stylus on the dark boards) travels from drawing to drawing, lifts, and puts down one stroke after another, and a felt eraser wipes the board clean between chapters. Hand-drawn, colour-hatched boxes and circles, sticky notes, 200+ drawings (150 of them living illustrations), the tutor's **own sketches** (figures built from simple shapes when no ready-made drawing fits, like sun rays hitting the ground straight on or at a slant), arrows, step-by-step flows, cycles, timelines, function plots, bar and pie charts, comparison tables and key numbers, plus annotations (highlight, circle, underline, cross out, tick, callouts, pulse).
+- **Demonstrations, not just diagrams**: things move the way they do in real life. The Earth travels round the sun, an apple drops, bounces and comes to rest on whatever is below it, a gear turns, two answers trade places, a sprout comes up out of the ground.
 
-  <img src="docs/images/board-demos.gif" alt="Demonstrations on the board: the Earth travels around the sun on a dashed orbit, a pendulum swings from a fixed beam, red gas particles jiggle in a box and a gear is drawn and starts turning" width="600">
-- **A board that moves**: a gentle camera follows the pen and pulls back to show the whole board; packets flow along arrows so you see which way things go; things travel across the board (a water drop up to the leaf, energy from the sun); bars grow, pie slices sweep open and numbers count up; things pop in and bump when the tutor points at them. Still a steady 60 fps, and calm with reduced motion.
+  <img src="docs/images/board-demos.gif" alt="Demonstrations on the board: the Earth travels round the sun on a dashed circle, an apple drops and bounces to a stop, gears turn, two boxes saying Summer and Winter swap places and a sprout grows out of the soil" width="600">
+- **A board that moves**: a camera follows the pen without ever jolting, keeps what belongs together in the picture and pulls back to show the whole board; light runs along arrows so you see which way things go; things travel across the board (water up to the leaf, coins from year to year); bars grow, pie slices sweep open and numbers count up. A steady 60 fps, and calm with reduced motion.
 
-  <img src="docs/images/board-motion.gif" alt="The board in motion: a pie chart sweeps open slice by slice with its legend, a Plants versus Animals comparison table fills in row by row, and a timeline is drawn underneath" width="640">
-- **Live simulations**: 29 animated, physics-style explainers the tutor can drop onto a board — Transformer self-attention, a beating four-chamber heart with an ECG trace, multi-stage rocket launches, mitosis, a tamper-evident blockchain, the greenhouse effect, double-slit interference, black-hole lensing, DNA replication, supply and demand, public-key encryption, sorting and search algorithms and more. Pause a lesson and press **Explore live** (<kbd>E</kbd>) to change a simulation's speed, frequency or progress yourself; the **Sim Lab** (`/playground?mode=lab`) lets you browse them all.
+  <img src="docs/images/board-motion.gif" alt="The board in motion: a pie chart is drawn and coloured in slice by slice with its legend, a Plants versus Animals comparison table fills in row by row, and a timeline is drawn underneath" width="640">
+- **54 live simulations**: working models the tutor can put on a board and talk you through. A beating heart with its ECG, a four-stroke engine, natural selection among beetles, light bending round a black hole (real paths, worked out from general relativity), a rocket dropping its stages, DNA copying itself, an epidemic and its curve, a language model paying attention, encryption, a shortest-route search, Fourier's circles, supply and demand, and many more. Pause and press **Explore live** (<kbd>E</kbd>) to take the controls yourself: the interest rate, the voltage, the height of the sun, the launch angle. The **Sim Lab** (`/playground?mode=lab`) has them all.
 
-  <img src="docs/images/sim-lab.gif" alt="The Sim Lab cycling through live simulations on a dark board: Transformer self-attention arcs between word tokens, a four-chamber heart with an ECG trace, a two-stage rocket climbing to orbit, a dividing cell, a chain of hash-linked blocks and the greenhouse effect" width="640">
+  <img src="docs/images/sim-lab.gif" alt="A reel of live simulations on a dark board: a beating heart with an ECG monitor, a four-stroke engine, birds picking pale beetles off dark bark, light bending round a black hole, attention arcs between words, a rocket lifting off and dropping its boosters, a search spreading through a maze, and planets circling a star that dents space" width="640">
 - **Board themes**: classic **Paper**, a green **Chalk** board or a dark **Studio** board (<kbd>T</kbd> to switch, remembered between visits), with soft backdrops that match the subject.
 
   <img src="docs/images/themes.png" alt="The same 'Learning Loop' board shown in the three themes side by side: light Paper, green Chalk and dark Studio" width="900">
@@ -46,7 +46,7 @@ It's built for self-directed learners (high-school and university students, and 
 - **Full playback control**: play, pause, resume, seek (chapter markers, keyboard, or click any line of the transcript), restart, playback speed (0.75×–2×), mute and fullscreen. Pausing mid-stroke freezes the stroke half-drawn — the board is exact at every moment. Quiet motion sound effects accompany the drawing (on by default; <kbd>S</kbd> to toggle).
 - **Keep and share**: save the current board as a PNG, or copy a link that opens the same topic and level.
 - **Raise your hand**: questions get a spoken answer drawn on top of the current board (or a fresh mini-board), with the lesson context and what's on the board at that moment. Click any element on the board to ask about it.
-- **Honest AI**: live vs. pre-generated content is labelled, low-confidence answers say so, and unsafe topics are declined politely.
+- **Honest AI**: live and ready-made content is labelled, low-confidence answers say so, and unsafe topics are declined politely.
 
 <table>
   <tr>
@@ -76,7 +76,7 @@ Keyboard: <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> ±5 s · 
 | Narration audio | **Live** — synthesised per line by Gemini TTS (`google/gemini-3.8-flash-tts`, voice `Sulafat`) via OpenRouter, with an OpenRouter audio model (`openai/gpt-audio-mini`) as the backup voice |
 | Answers to your questions | **Live** — generated with the lesson and the current board as context, then voiced |
 | The whiteboard drawing | Rendered by ChalkTalk's own engine from the model's board instructions (deterministic code, not images) |
-| "Ready-made lessons" on the home page | **Pre-generated** with exactly the same pipeline and stored as static JSON + MP3 files, so they start instantly and work even if the AI service is down. They're labelled "Sample lesson". |
+| "Ready-made lessons" on the home page | **Prepared**: script, narration and quiz come from the same pipeline; the boards were finished by hand to show what the engine can do. Stored as static JSON + MP3 files, so they start instantly and work even if the AI service is down. They're labelled "Sample". |
 | Captions-only playback | Fallback when a line can't be voiced; the lesson continues with captions |
 
 ## How it works
@@ -103,15 +103,24 @@ flowchart LR
 
 **1. A board language, not coordinates.** The model writes a small "board script": narration split into one-to-two-sentence segments, each with drawing actions such as `{ kind: "flow", items: [...], at: {col, row, w, h}, cue: "two-step process" }`. It decides *what* to draw and *when* (the cue phrase); ChalkTalk decides *where* and *how*. The schema is enforced with structured outputs, then a repair pass makes every action sensible (speakable narration, valid ids and references, known icons, cues that really occur in the narration).
 
-**2. A layout engine.** Elements are placed on a 12 × 6 grid under the title. Overlaps are resolved by moving elements to the nearest free cells, text is fitted with font metrics measured from the handwriting font, and arrows attach to facing edges (two arrows between the same pair run side by side; elements too close for a straight arrow get a curved one around the side). Composites (lists, flows, cycles, timelines, plots, bar and pie charts, tables) are laid out by code. The model's own sketches are parsed from numbers into fresh paths, so nothing it writes reaches the page as markup. Strokes and colour hatching are generated with rough.js using a fixed seed per element, so the sketchy look never "boils" between frames. A planned virtual camera (a pure function of time, like everything else) eases in on whatever is being drawn and back out to the whole board.
+**2. A layout engine.** Elements are placed on a 12 × 6 grid under the title. Overlaps are resolved by moving elements to the nearest free cells, text is fitted with font metrics measured from the handwriting font, and arrows attach to facing edges (two arrows between the same pair run side by side; elements too close for a straight arrow get a curved one around the side). Composites (lists, flows, cycles, timelines, plots, bar and pie charts, tables) are laid out by code. The model's own sketches are parsed from numbers into fresh paths, so nothing it writes reaches the page as markup. Strokes and colour hatching come from rough.js with a fixed seed per element, so the sketchy look never "boils" between frames; its loose fragments are joined into continuous strokes, so a pen can draw them the way a hand would. A planned virtual camera (a pure function of time, like everything else) glides in on whatever is being drawn and back out to the whole board.
 
-**3. The board is a function of time.** A timeline compiler turns segments + measured audio durations into absolute start times for every stroke. Within a segment, a cue's time is estimated from its position in the text, weighted for the pauses punctuation adds. The renderer is a pure function, `frameAt(timeline, t)`, evaluated every animation frame from the **audio hardware clock** (compensating for output latency). Demonstrations are too: an orbit, a swing or a cloud of particles is computed from `t` (particles from a seeded random generator), never stepped by a simulation. Pause, seek, restart, background tabs and Bluetooth delay can't drift out of sync because nothing runs on timers.
+**3. The board is a function of time.** A timeline compiler turns segments + measured audio durations into absolute start times for every stroke. Within a segment, a cue's time is estimated from its position in the text, weighted for the pauses punctuation adds. The renderer is a pure function, `frameAt(timeline, t)`, evaluated every animation frame. Time comes from the **audio hardware clock** (compensating for output latency), paced by the display: the audio clock alone only ticks every 23 ms in Chrome, which makes motion judder at 60 fps however fast it's drawn. Demonstrations and simulations are functions of `t` too: an orbit, an engine or an epidemic is computed for the moment being shown, never stepped along. Pause, seek, restart, background tabs and Bluetooth delay can't drift out of sync because nothing runs on timers.
 
 **4. No waiting.** The tutor's first words don't wait for any model: a short opening line built from your topic is voiced the moment you click. Meanwhile two model calls run in parallel: a tiny "hook" (the opening question and a hero drawing) and one call that writes the lesson plan *and then* chapter 1. The plan is sent to the browser the moment its part of the JSON closes, which starts chapters 2 and 3 right away, while chapter 1 keeps streaming from the same call. Each line's narration goes out as soon as its text is written, before its drawings, so it's being voiced while the model is still drawing. Lines are voiced in lesson order (the next ones to be heard jump the queue, and seeking re-prioritises the queue at once) and travel as small MP3s (25–75 KB each); the speech route keeps recent lines in memory, so replays and retries come back instantly. The player plays up to the "ready" edge and waits there only if it catches up. In production the tutor starts talking 4–5 s after you click (3.7 s on a connection throttled to 3 Mbps, 5.2 s at 1.6 Mbps), every chapter is voiced within about 35 s, long before playback reaches it, and a full lesson traced at 1.6 Mbps played through without a single pause.
 
 **5. Voice you can trust.** The narrator is Gemini TTS (through OpenRouter's speech endpoint), a true text-to-speech model that reads the script verbatim. If it's unavailable, an audio chat model takes over; because that one is conversational, ChalkTalk compares its transcript with the script, trims ad-libbed endings at the nearest pause and retries real mismatches. If no server voice is available at all, the browser's own voice reads the lesson. The speech endpoint only voices text signed (HMAC) by the server that generated it — the signature includes the voice — and responses are immutable and CDN-cacheable.
 
 **6. Answers on the board.** A question pauses the lesson and is sent with the lesson plan, what was just said, the elements currently on the board (ids and labels), the element you pointed at, and the recent conversation. The tutor chooses to annotate the current board, draw a fresh mini-board, or reply in chat — and its answer plays as a small timeline layered over the frozen board.
+
+**7. Fast on a phone.** The home page is real HTML, painted before any JavaScript arrives; the lesson engine is fetched once the page has settled, and simulations load in small packs when a board needs them. In a lesson only the board renders every frame; captions, controls and the side panel update when what they show changes. The backdrop is a set of layers painted once and moved by the GPU.
+
+| Measured in Chromium | Before | Now |
+| --- | --- | --- |
+| First paint of the home page (slow 4G, 4× slower CPU) | 2.9 s | 0.9 s |
+| JavaScript needed before it responds | 315 KB | 158 KB |
+| Lesson playback with a 4× slower CPU | 50–54 fps | 60 fps |
+| Frames in which nothing had moved | 1 in 4 | none |
 
 More detail, including the data model and the player state machine: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
@@ -134,7 +143,7 @@ Each lesson also tackles the topic's most common **misconception** explicitly: t
 
 - **Next.js 16** (App Router, route handlers, streaming responses) · **React 19** · **TypeScript** · **Tailwind CSS 4**
 - **zod** for the board-script schema, validation and JSON-Schema export for structured outputs
-- **rough.js** (hand-drawn strokes), **Lucide** (line-art drawings), **Caveat** (handwriting font)
+- **rough.js** (hand-drawn strokes), **Lucide** (line-art drawings), **Caveat** (handwriting font); everything else on the board is plain SVG, no animation library
 - **Web Audio API** for sample-accurate, gapless narration, the master clock and synthesised motion sound effects; **LAME in WebAssembly** (`wasm-media-encoders`) to send speech as small MP3s
 - **OpenRouter** for every model: the lesson model, Gemini TTS for the narrator and the backup voice
 - **Vitest** for the engine, player and pipeline tests · deployed on **Vercel**
@@ -156,13 +165,13 @@ Other scripts:
 
 | Command | What it does |
 | --- | --- |
-| `pnpm test` | Unit tests (layout, drawing tools and motions, timing, `frameAt`, player state machine, streaming parsers, repair, speech checks) |
+| `pnpm test` | 440+ unit tests (layout, strokes and pen, motions, camera, timing, `frameAt`, every simulation and illustrated icon at many moments, the ready-made lessons, player and clock, streaming parsers, repair, speech checks) |
 | `pnpm lint` / `pnpm typecheck` | ESLint and TypeScript |
 | `pnpm build` | Production build |
 | `node scripts/generate-samples.mjs [slug]` | Regenerates the ready-made lessons through a running server (`BASE_URL`, default `http://localhost:3000`; needs `ffmpeg`) |
 | `node scripts/gen-icons.mjs` | Regenerates the curated icon set the model may draw |
 
-Visit **`/playground`** to see the whiteboard engine play a hand-written lesson with no AI at all (append `?t=12.5` to freeze a moment, `?sample=seasons` to inspect a sample's boards, or `?theme=chalk` to pick a theme). **`/playground?mode=lab`** opens the Sim Lab with every live simulation (`&preset=heart_pump` jumps to one).
+Visit **`/playground`** to see the whiteboard engine play a hand-written lesson with no AI at all (append `?t=12.5` to freeze a moment, `?sample=seasons` to inspect a sample's boards, or `?theme=chalkboard` or `slate` to pick a theme). **`/playground?mode=lab`** opens the Sim Lab with every live simulation (`&preset=heart_pump` jumps to one).
 
 ### Configuration
 
@@ -189,16 +198,17 @@ src/
   app/                    Next.js routes: the app, /playground, and /api/*
   components/
     app/                  Landing, lesson view, board stage, side panel, quiz
-    board/                SVG whiteboard renderer, live simulations and algorithm visualisers
+    board/                SVG whiteboard renderer: board, backdrop, pen and eraser, illustrated icons, diagrams
+      sims/               The live simulations and algorithms, in packs, and the small kit they're drawn with
     player/               Controls (seek bar with chapters) and captions
   lib/
-    board/                Engine: layout, text metrics, rough strokes, icons, plots, timeline, frameAt, themes, explore controls
-    player/               Playback state machine (Web Audio clock), audio helpers and motion sound effects
+    board/                Engine: layout, text metrics, strokes, the pen's route, camera, motions, timeline, frameAt, themes, the simulation catalogue
+    player/               Playback state machine, the steady clock, audio helpers and motion sound effects
     lesson/               Board-script schema, prompts, generation, repair, streaming JSON parser
     client/               Browser-side lesson session (streams, voice queue, timeline updates) and PNG export
     server/               OpenRouter client, speech verification, signing, rate limits
 scripts/                  Sample-lesson and icon generators
-public/samples/           Pre-generated lessons (JSON + MP3)
+public/samples/           Ready-made lessons (JSON + MP3)
 tests/                    Vitest suites
 ```
 
@@ -212,7 +222,7 @@ tests/                    Vitest suites
 
 ## Accessibility
 
-Keyboard shortcuts for every control, a proper ARIA slider for seeking, visible focus states, captions on by default, a full clickable transcript as a text alternative to the board, and `prefers-reduced-motion` support in the interface.
+Keyboard shortcuts for every control, a proper ARIA slider for seeking, visible focus states, captions on by default, a full clickable transcript as a text alternative to the board, and `prefers-reduced-motion` support: drawings appear finished, the camera stays put, and each simulation shows one well-chosen moment.
 
 ## Known limitations
 
@@ -239,4 +249,4 @@ Keyboard shortcuts for every control, a proper ARIA slider for seeking, visible 
 
 ## Acknowledgements
 
-[rough.js](https://roughjs.com/) (MIT) for the hand-drawn strokes, [Lucide](https://lucide.dev/) (ISC) for the line-art drawings, [Caveat](https://fonts.google.com/specimen/Caveat) (SIL OFL) for the handwriting, and [OpenRouter](https://openrouter.ai/) for model access. This project was built with the help of AI coding tools.
+[rough.js](https://roughjs.com/) (MIT) for the hand-drawn strokes, [Lucide](https://lucide.dev/) (ISC) for the line-art drawings, [Caveat](https://fonts.google.com/specimen/Caveat) (SIL OFL) for the handwriting, and [OpenRouter](https://openrouter.ai/) for model access. The easing follows the minimum-jerk curve familiar from [3Blue1Brown's manim](https://github.com/3b1b/manim), and the camera's way of pulling back on long moves was inspired by van Wijk and Nuij's work on smooth zooming and panning. This project was built with the help of AI coding tools.
