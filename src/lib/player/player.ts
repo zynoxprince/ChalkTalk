@@ -266,7 +266,8 @@ export class LessonPlayer {
     if (wasPlaying) {
       this.startClock();
     } else {
-      if (this._state === "ended") this._state = "paused";
+      // Moved somewhere, and standing still there.
+      if (this._state === "ended" || this._state === "idle") this._state = "paused";
       this.update();
     }
   }
