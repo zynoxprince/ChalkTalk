@@ -2,7 +2,7 @@
 
 import { clamp01, smooth } from "@/lib/board/anim";
 import { mulberry32 } from "@/lib/board/random";
-import { Arrow, Label, line, mix, n, Spark, TAU, type Pt, type Sim } from "./kit";
+import { Arrow, Label, lerp, line, mix, n, remember, Spark, TAU, type Pt, type Sim } from "./kit";
 
 const DEG = Math.PI / 180;
 const SUN = "#fbbf24";
@@ -426,6 +426,369 @@ export const lightClock: Sim = (s) => {
       {count(W * 0.63, moving.ticks, moving.u, c.accent)}
       <Label x={W * 0.63} y={H - 26} size={25} color={c.ink} anchor="middle" opacity={0.8}>
         {speed < 0.02 ? "both tick together" : `longer path, same speed of light: ${slower.toFixed(1)}× slower`}
+      </Label>
+    </>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+
+const EVENTS: [number, string][] = [[1, "Lift-off"], [4, "Boosters drop away"], [7, "First stage drops away"], [8.8, "Nose cone opens"], [11.6, "Satellite in orbit"]];
+
+/** A rocket throws away each part as soon as it's empty, so what's left is light enough to reach orbit. */
+export const rocketStaging: Sim = (s) => {
+  const { W, H, c, t } = s;
+  const time = s.scrub !== null ? s.scrub * 13.6 : s.still ? 5.2 : t % 16.5;
+  const up = clamp01((time - 1) / 10.6); // how far through the climb
+  const km = Math.round(400 * up ** 2.1);
+  const speed = Math.round((28000 * smooth(up * 0.98) ** 1.15) / 100) * 100;
+  const far = Math.max(0, time - 1) ** 2 * 62 + Math.max(0, time - 1) * 8; // what we've passed, on screen
+  const sky = up < 0.42 ? mix("#60a5fa", "#1e3a8a", up / 0.42) : mix("#1e3a8a", "#050816", (up - 0.42) / 0.3);
+  const pw = W * 0.62;
+  const lean = smooth((up - 0.12) / 0.8) * 64;
+  // As parts drop off, the rest moves back to the middle of the view.
+  const [gone1, gone2, open, free] = [time - 4, time - 7, time - 8.8, time - 11.6];
+  const settle = smooth(gone2 / 1.6) * 58 + smooth(free / 1.4) * 22;
+  const [rx, ry] = [pw * 0.46, 236];
+  const shake = time > 0.6 && time < 4 && !s.still ? Math.sin(time * 90) * 1.6 : 0;
+  const burn1 = time > 0.5 && gone2 < 0;
+  const burn2 = gone2 > 0.7 && free < -0.4;
+  const flame = (y: number, k: number, wide: number) => {
+    const f = 1 + 0.16 * Math.sin(t * 41) + 0.1 * Math.sin(t * 67);
+    return (
+      <g transform={`translate(0 ${y})`}>
+        <path d={`M${-wide} 0Q${n(-wide * 1.5)} ${n(34 * k * f)} 0 ${n(86 * k * f)}Q${n(wide * 1.5)} ${n(34 * k * f)} ${wide} 0Z`} fill="#fb923c" />
+        <path d={`M${n(-wide * 0.55)} 0Q${n(-wide * 0.8)} ${n(20 * k * f)} 0 ${n(50 * k * f)}Q${n(wide * 0.8)} ${n(20 * k * f)} ${n(wide * 0.55)} 0Z`} fill="#fef08a" />
+      </g>
+    );
+  };
+  // Left behind: it tumbles away below us.
+  const drop = (since: number, side: number, turn: number) => (since > 0 ? `translate(${n(side * (since * 30 + since * since * 6))} ${n(since * since * 92)}) rotate(${n(side * turn * since)})` : undefined);
+  const outline = { stroke: "#1e293b", strokeWidth: 3, strokeLinejoin: "round" as const };
+  const done = EVENTS.filter(([at]) => time >= at).length;
+  const px = pw + 40;
+  return (
+    <>
+      <clipPath id={s.id("sky")}>
+        <rect x={12} y={12} width={n(pw)} height={H - 24} rx={14} />
+      </clipPath>
+      <g clipPath={`url(#${s.id("sky")})`}>
+        <rect x={12} y={12} width={n(pw)} height={H - 24} fill={sky} />
+        {up > 0.3 &&
+          Array.from({ length: 34 }, (_, i) => {
+            const rnd = mulberry32(i * 53 + 11);
+            const depth = 0.3 + rnd() * 0.7;
+            return <circle key={i} cx={n(18 + rnd() * (pw - 12))} cy={n(18 + ((rnd() * 430 + (time * 9 + far * 0.012) * depth) % 430))} r={n(0.9 + depth * 1.3)} fill="#fff" opacity={n(clamp01((up - 0.3) * 3) * depth)} />;
+          })}
+        {/* clouds rush past on the way up */}
+        {[0, 1, 2, 3, 4].map((i) => {
+          const y = -140 - i * 190 + far * (0.55 + (i % 3) * 0.12);
+          if (y < -60 || y > H + 60) return null;
+          return <path key={i} d="M-60 18Q-78 -6 -48 -12Q-36 -40 -6 -26Q18 -46 38 -20Q70 -20 62 8Q58 20 44 18Z" transform={`translate(${n(12 + pw * [0.2, 0.75, 0.3, 0.82, 0.14][i])} ${n(y)}) scale(${[1.1, 0.9, 1.3, 1, 1.2][i]})`} fill="#fff" opacity={0.78} />;
+        })}
+        {/* the ground falls away; later the round Earth comes into view */}
+        <g transform={`translate(0 ${n(Math.min(700, far * 0.9))})`}>
+          <rect x={0} y={376} width={n(pw + 20)} height={120} fill="#4d7c0f" />
+          <rect x={n(rx - 70)} y={366} width={140} height={16} fill="#64748b" />
+          <path d={`M${n(rx + 62)} 368V170M${n(rx + 88)} 368V170M${n(rx + 62)} 340L${n(rx + 88)} 312L${n(rx + 62)} 284L${n(rx + 88)} 256L${n(rx + 62)} 228L${n(rx + 88)} 200M${n(rx + 62)} 210H${n(rx + 24)}`} stroke="#94a3b8" strokeWidth={5} fill="none" strokeLinecap="round" />
+        </g>
+        {up > 0.55 && (
+          <g transform={`translate(${n(12 + pw / 2)} ${n(H + 760 - 330 * smooth((up - 0.55) / 0.45))})`}>
+            <circle r={n(pw * 0.62 + 210)} fill="#7dd3fc" opacity={0.35} />
+            <circle r={n(pw * 0.62 + 196)} fill="#1d6fd1" />
+            <path d={`M-150 ${n(-(pw * 0.62 + 176))}q60 -14 110 6t96 10t-60 40t-130 -10Z`} fill="#4ade80" opacity={0.8} transform={`rotate(${n(-time * 2 + 16)})`} />
+          </g>
+        )}
+        {/* smoke on the pad */}
+        {time > 0.4 && time < 4 &&
+          Array.from({ length: 12 }, (_, i) => {
+            const u = clamp01((time - 0.4 - i * 0.07) / 2.4);
+            const side = i % 2 ? 1 : -1;
+            return <circle key={i} cx={n(rx + side * (16 + u * (70 + i * 13)))} cy={n(372 + Math.min(600, far * 0.9) - u * 26 - (i % 3) * 9)} r={n(12 + u * 34)} fill="#f1f5f9" opacity={n((1 - u) * 0.85)} />;
+          })}
+        <g transform={`translate(${n(rx + shake)} ${n(ry + settle)}) rotate(${n(lean)})`}>
+          {/* boosters */}
+          {[-1, 1].map((side) => gone1 < 3 && (
+            <g key={side} transform={drop(gone1, side, 26)}>
+              {burn1 && gone1 < 0 && <g transform={`translate(${side * 30} 0)`}>{flame(118, 0.8, 7)}</g>}
+              <path d={`M${side * 30 - 9} 114V34Q${side * 30} 8 ${side * 30 + 9} 34V114Z`} fill="#e2e8f0" {...outline} />
+              <rect x={side * 30 - 9} y={62} width={18} height={12} fill="#f97316" />
+            </g>
+          ))}
+          {/* first stage */}
+          {gone2 < 3 && (
+            <g transform={drop(gone2, -0.35, 60)}>
+              {burn1 && flame(128, 1.15, 12)}
+              <path d="M-19 122V-14H19V122Z" fill="#f8fafc" {...outline} />
+              <path d="M-19 92L-34 126H-19ZM19 92L34 126H19Z" fill="#ef4444" {...outline} />
+              <path d="M-12 122L-15 132H15L12 122Z" fill="#475569" {...outline} />
+              <rect x={-19} y={12} width={38} height={14} fill="#2563eb" />
+              <path d="M-19 -14V-24H19V-14Z" fill="#334155" {...outline} />
+            </g>
+          )}
+          {/* second stage */}
+          {free < 4 && (
+            <g transform={free > 0 ? `translate(0 ${n(free * free * 20 + free * 12)})` : undefined} opacity={n(clamp01(1.6 - free * 0.5))}>
+              {burn2 && flame(-20, 0.95, 9)}
+              <path d="M-9 -28L-12 -18H12L9 -28Z" fill="#475569" {...outline} />
+              <path d="M-16 -26V-84H16V-26Z" fill="#f8fafc" {...outline} />
+              <rect x={-16} y={-50} width={32} height={10} fill="#2563eb" />
+            </g>
+          )}
+          {/* satellite, with its panels folded until it's free */}
+          {open > 0 && (() => {
+            const wing = smooth((free + 0.4) / 1.4);
+            return (
+              <g transform={`translate(0 ${n(-108 - Math.max(0, free) * 9)})`} {...outline} strokeWidth={2.6}>
+                <rect x={n(-13 - 46 * wing)} y={-11} width={n(4 + 42 * wing)} height={22} fill="#3b82f6" />
+                <rect x={n(9)} y={-11} width={n(4 + 42 * wing)} height={22} fill="#3b82f6" />
+                <rect x={-12} y={-15} width={24} height={30} rx={3} fill="#fbbf24" />
+                <path d="M0 -15V-25M-8 -30Q0 -20 8 -30" fill="none" />
+              </g>
+            );
+          })()}
+          {/* nose cone */}
+          {open < 2.6 && [-1, 1].map((side) => (
+            <path key={side} d={side < 0 ? "M0 -150Q-20 -128 -20 -84H0Z" : "M0 -150Q20 -128 20 -84H0Z"} transform={open > 0 ? `translate(${n(side * open * 46)} ${n(open * open * 34)}) rotate(${n(side * open * 40)} ${side * 16} -84)` : undefined} fill="#f8fafc" {...outline} />
+          ))}
+        </g>
+      </g>
+      <Label x={px} y={62} size={24} color={c.ink} opacity={0.75}>
+        height
+      </Label>
+      <Label x={px} y={98} size={38} color={c.accent}>
+        {km} km
+      </Label>
+      <Label x={px} y={142} size={24} color={c.ink} opacity={0.75}>
+        speed
+      </Label>
+      <Label x={px} y={178} size={38} color={c.orange}>
+        {speed.toLocaleString("en-US")} km/h
+      </Label>
+      {EVENTS.map(([at, name], i) => (
+        <g key={name} opacity={i < done ? 1 : 0.35}>
+          <circle cx={n(px + 13)} cy={230 + i * 42} r={13} fill={i < done ? c.green : "none"} stroke={i < done ? c.green : c.ink} strokeWidth={2.6} />
+          {i < done && <path d={`M${n(px + 7)} ${230 + i * 42}l5 5l8 -10`} fill="none" stroke="#fff" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" />}
+          <Label x={px + 36} y={239 + i * 42} size={25} color={i === done - 1 && time - at < 2 ? c.green : c.ink}>
+            {name}
+          </Label>
+        </g>
+      ))}
+      <Label x={px} y={H - 16} size={22} color={c.ink} opacity={0.7}>
+        lighter each time, so faster
+      </Label>
+    </>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+
+/**
+ * The path of light past a black hole, from general relativity: u'' = 3u² − u, where u = 1/distance and lengths are
+ * in units of the hole's mass (its edge is at 2). It comes in from the left at height b, and either falls in or leaves.
+ */
+function lightPath(b: number, left: number, right: number): { path: Pt[]; caught: boolean } {
+  let angle = Math.atan2(b, -left);
+  let u = 1 / Math.hypot(left, b);
+  let slope = Math.cos(angle) / b; // du/dφ along a straight line
+  const h = b > 0 ? -0.012 : 0.012;
+  const path: Pt[] = [[-left, b]];
+  for (let i = 0; i < 1600; i++) {
+    const [mu, mslope] = [u + (h / 2) * slope, slope + (h / 2) * (3 * u * u - u)];
+    u += h * mslope;
+    slope += h * (3 * mu * mu - mu);
+    angle += h;
+    if (u < 0.03) break;
+    const [x, y] = [Math.cos(angle) / u, Math.sin(angle) / u];
+    path.push([x, y]);
+    if (u > 0.5) return { path, caught: true };
+    if (x > right || x < -left || Math.abs(y) > 16) break;
+  }
+  return { path, caught: false };
+}
+const AIMED = [1.6, 3.1, 4.4, 5.0, 5.34, 5.75, 6.5, 7.6, 9];
+const lightPaths = remember((mass: number, left: number, right: number) =>
+  AIMED.flatMap((b) => [b, -b]).map((b) => {
+    const { path, caught } = lightPath(b, left / mass, right / mass);
+    return { caught, path: path.filter((_, i) => i % 3 === 0 || i === path.length - 1).map(([x, y]): Pt => [x * mass, -y * mass]) };
+  }),
+);
+
+/** Mass bends space, and light follows the bend. A star right behind the hole is smeared into a ring. */
+export const lensing: Sim = (s) => {
+  const { W, H, t } = s;
+  const mass = s.scrub !== null ? Math.round(9 + s.scrub * 21) : 20;
+  const time = s.still ? 5.2 : t;
+  const [cx, cy] = [Math.round(W * 0.34), 224];
+  const right = Math.round(W * 0.64) - cx;
+  const rays = lightPaths(mass, cx - 14, right);
+  const [vx, vy, vr] = [W * 0.83, 196, Math.min(112, W * 0.145)];
+  // The view: how a star's light is split and stretched by a mass in front of it.
+  const ring = (vr * 0.58 * Math.sqrt(mass)) / Math.sqrt(20);
+  const shadow = ring * 0.6;
+  const pass = ((time / 9 + 0.18) % 1) * 2 - 1;
+  const star = { x: pass * vr * 1.25, y: -vr * 0.05 };
+  const beta = Math.hypot(star.x, star.y);
+  const size = 8;
+  const toward = Math.atan2(star.y, star.x);
+  const images = [1, -1].map((sign) => {
+    const theta = (beta + sign * Math.sqrt(beta * beta + 4 * ring * ring)) / 2;
+    const r = Math.abs(theta);
+    return { r, at: toward + (sign > 0 ? 0 : Math.PI), half: Math.min(Math.PI * 0.999, (size / Math.max(0.01, beta)) * 1.05), thick: 2 * size * ((r * r) / (r * r + ring * ring)) };
+  });
+  const arc = (r: number, from: number, to: number) => `M${n(vx + r * Math.cos(from))} ${n(vy + r * Math.sin(from))}A${n(r)} ${n(r)} 0 ${to - from > Math.PI ? 1 : 0} 1 ${n(vx + r * Math.cos(to))} ${n(vy + r * Math.sin(to))}`;
+  return (
+    <>
+      <rect x={10} y={10} width={W - 20} height={H - 20} rx={14} fill="#060814" />
+      <clipPath id={s.id("space")}>
+        <rect x={10} y={10} width={n(W * 0.64 - 10)} height={H - 20} rx={14} />
+      </clipPath>
+      <clipPath id={s.id("eye")}>
+        <circle cx={n(vx)} cy={vy} r={n(vr)} />
+      </clipPath>
+      <g clipPath={`url(#${s.id("space")})`}>
+        {rays.map((r, i) => (
+          <path key={i} d={line(r.path.map(([x, y]) => [cx + x, cy + y]))} fill="none" stroke={r.caught ? "#f87171" : "#7dd3fc"} strokeWidth={2.6} strokeLinejoin="round" strokeLinecap="round" opacity={r.caught ? 0.55 : 0.62} />
+        ))}
+        {!s.still && rays.map((r, i) => {
+          const long = r.path.length - 1;
+          return [0, 0.5].map((shift) => {
+            const u = (time * 0.2 + (i % 5) * 0.03 + shift) % 1;
+            const k = Math.min(long - 1, Math.floor(u * long));
+            const f = u * long - k;
+            const [a, b] = [r.path[k], r.path[k + 1]];
+            return <circle key={`${i}${shift}`} cx={n(cx + lerp(a[0], b[0], f))} cy={n(cy + lerp(a[1], b[1], f))} r={5} fill="#fff" opacity={n(clamp01(u * 8) * clamp01((1 - u) * 8))} />;
+          });
+        })}
+        <circle cx={cx} cy={cy} r={n(mass * 3)} fill="none" stroke="#fbbf24" strokeWidth={3} strokeDasharray="5 8" opacity={0.7} />
+        <circle cx={cx} cy={cy} r={n(mass * 2)} fill="#000" stroke="#fb923c" strokeWidth={4} />
+      </g>
+      <circle cx={n(vx)} cy={vy} r={n(vr)} fill="#0b1026" stroke="#64748b" strokeWidth={3} />
+      <g clipPath={`url(#${s.id("eye")})`}>
+        {Array.from({ length: 20 }, (_, i) => {
+          const rnd = mulberry32(i * 67 + 13);
+          const [a, d] = [rnd() * TAU, ring * 1.25 + rnd() * vr];
+          return <circle key={i} cx={n(vx + d * Math.cos(a))} cy={n(vy + d * Math.sin(a))} r={n(1 + rnd() * 1.4)} fill="#fff" opacity={0.6} />;
+        })}
+        <circle cx={n(vx)} cy={vy} r={n(shadow)} fill="#000" />
+        <circle cx={n(vx)} cy={vy} r={n(shadow + 2)} fill="none" stroke="#fb923c" strokeWidth={2.5} opacity={0.7} />
+        {images.map((m, i) => (
+          <path key={i} d={arc(m.r, m.at - m.half, m.at + m.half)} fill="none" stroke="#bae6fd" strokeWidth={n(Math.max(1.6, m.thick))} strokeLinecap="round" />
+        ))}
+      </g>
+      <Label x={30} y={44} size={26} color="#7dd3fc">
+        starlight
+      </Label>
+      <Label x={28} y={H - 26} size={26} color="#fca5a5">
+        aimed too close: it falls in
+      </Label>
+      <Label x={vx} y={52} size={26} color="#e2e8f0" anchor="middle">
+        what you’d see
+      </Label>
+      <Label x={vx} y={vy + vr + 42} size={26} color="#bae6fd" anchor="middle">
+        {Math.abs(pass) < 0.2 ? "a ring of light!" : "one star, seen twice"}
+      </Label>
+      <Label x={vx} y={vy + vr + 74} size={23} color="#94a3b8" anchor="middle">
+        a star passes behind it
+      </Label>
+    </>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+
+const [REACH_X, REACH_Y, SOFT] = [330, 250, 74];
+/** How deep the sheet sags at this distance from the mass. */
+const dent = (r: number) => 1 / Math.sqrt((r / SOFT) ** 2 + 1) - 0.2;
+/** The sheet's threads, for one depth. */
+const sheet = remember((cx: number, cy: number, wide: number, deep: number) => {
+  const put = (x: number, y: number): Pt => [cx + x * wide * (1 + y * 0.0008), cy + y * 0.46 + deep * dent(Math.hypot(x, y))];
+  const across: string[] = [];
+  for (let i = -8; i <= 8; i++) {
+    across.push(line(Array.from({ length: 31 }, (_, k) => put(-REACH_X + (k / 30) * 2 * REACH_X, (i / 8) * REACH_Y))));
+    across.push(line(Array.from({ length: 31 }, (_, k) => put((i / 8) * REACH_X, -REACH_Y + (k / 30) * 2 * REACH_Y))));
+  }
+  return across.join("");
+});
+/** A rock flying past, pulled off its line: its place every 0.05 s. */
+const flyby = remember((pull: number) => {
+  let [x, y, vx, vy] = [-330, 150, 118, -18];
+  const path: Pt[] = [];
+  for (let i = 0; i < 190; i++) {
+    path.push([x, y]);
+    for (let k = 0; k < 5; k++) {
+      const r3 = (x * x + y * y + 900) ** 1.5;
+      vx -= ((pull * x) / r3) * 0.01;
+      vy -= ((pull * y) / r3) * 0.01;
+      x += vx * 0.01;
+      y += vy * 0.01;
+    }
+  }
+  return path;
+});
+
+/** Mass tells space how to bend; bent space tells things how to move. */
+export const gravityWell: Sim = (s) => {
+  const { W, H, c, t } = s;
+  const mass = s.scrub !== null ? 0.12 + s.scrub * 0.95 : 0.7;
+  // The star drops in, and the sheet swings a little before it settles.
+  const since = t - 0.7;
+  const sag = s.scrub !== null || s.still ? 1 : since < 0 ? 0 : 1 - Math.exp(-2.4 * since) * Math.cos(6.5 * since);
+  const [cx, cy, wide] = [Math.round(W / 2), 182, Math.min(1.25, (W - 60) / (2 * REACH_X * 1.18))];
+  const deep = Math.round(250 * mass * sag);
+  const put = (x: number, y: number): Pt => [cx + x * wide * (1 + y * 0.0008), cy + y * 0.46 + deep * dent(Math.hypot(x, y))];
+  const R = 20 + 17 * Math.cbrt(mass);
+  const starY = put(0, 0)[1] - R * 0.55 - (s.scrub !== null || s.still || since > 0 ? 0 : 340 * (1 - clamp01(t / 0.7) ** 2));
+  const time = s.still ? 3.4 : t;
+  const orbit = (r: number, start: number) => {
+    const w = 1.75 * Math.sqrt(mass) * (100 / r) ** 1.5; // Kepler: further out is slower
+    return (back: number): Pt => put(r * Math.cos(start - (time - back) * w), r * Math.sin(start - (time - back) * w));
+  };
+  const planets = [
+    { at: orbit(118, 1), size: 11, color: c.blue },
+    { at: orbit(196, 3.6), size: 14, color: c.green },
+  ];
+  const rocks = flyby(Math.round(mass * 1.9e6));
+  const lap = (time % 9.2) / 0.05;
+  const rock = (k: number) => put(...rocks[Math.min(rocks.length - 1, Math.max(0, Math.floor(k)))]);
+  const ready = s.scrub !== null || s.still ? 1 : smooth((since - 0.9) / 0.6);
+  return (
+    <>
+      <clipPath id={s.id("net")}>
+        <rect x={8} y={8} width={W - 16} height={H - 16} rx={14} />
+      </clipPath>
+      <g clipPath={`url(#${s.id("net")})`}>
+        <path d={sheet(cx, cy, wide, deep)} fill="none" stroke={c.accent} strokeWidth={2.2} strokeLinejoin="round" opacity={0.5} />
+        {planets.map((p, i) => (
+          <g key={i} opacity={n(ready)}>
+            {[0, 1, 2].map((k) => (
+              <path key={k} d={line(Array.from({ length: 9 }, (_, j) => p.at((k + j / 8) * 0.42)))} fill="none" stroke={p.color} strokeWidth={n(5 - k * 1.3)} strokeLinecap="round" strokeLinejoin="round" opacity={0.6 - k * 0.19} />
+            ))}
+          </g>
+        ))}
+        <circle cx={cx} cy={n(starY)} r={n(R * 1.7)} fill={SUN} opacity={0.22} />
+        <circle cx={cx} cy={n(starY)} r={n(R)} fill={SUN} stroke="#f59e0b" strokeWidth={3} />
+        <circle cx={n(cx - R * 0.3)} cy={n(starY - R * 0.3)} r={n(R * 0.28)} fill="#fef3c7" opacity={0.8} />
+        {planets.map((p, i) => {
+          const [x, y] = p.at(0);
+          return (
+            <g key={i} opacity={n(ready)}>
+              <circle cx={n(x)} cy={n(y - p.size * 0.6)} r={p.size} fill={p.color} stroke="#fff" strokeWidth={2.4} />
+            </g>
+          );
+        })}
+        {lap < rocks.length - 1 && (
+          <g opacity={n(ready * clamp01(lap / 12) * clamp01((rocks.length - lap) / 14))}>
+            <path d={line(Array.from({ length: 12 }, (_, j) => rock(lap - j * 1.6)))} fill="none" stroke={c.orange} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" opacity={0.6} />
+            <circle cx={n(rock(lap)[0])} cy={n(rock(lap)[1] - 5)} r={8} fill={c.orange} stroke="#fff" strokeWidth={2} />
+          </g>
+        )}
+      </g>
+      <Label x={W / 2} y={48} size={30} color={c.accent} anchor="middle" halo={c.bg}>
+        {since < 0 && s.scrub === null && !s.still ? "Empty space is flat" : "Mass bends space…"}
+      </Label>
+      <Label x={W / 2} y={H - 20} size={28} color={c.ink} anchor="middle" opacity={n(ready)} halo={c.bg}>
+        …and bent space steers whatever moves through it
       </Label>
     </>
   );

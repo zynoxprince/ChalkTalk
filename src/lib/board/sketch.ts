@@ -1,4 +1,4 @@
-import { COLORS, type Color } from "@/lib/lesson/schema";
+import { COLORS, type Color } from "@/lib/lesson/vocabulary";
 
 /**
  * The model's own drawings: a few simple shapes in a 0–100 square, one per

@@ -133,6 +133,25 @@ export function SimStage({ draw, part, lp, since, palette, still, explore, uid =
   );
 }
 
+/** Path data for a crowd of round dots: one element on the page, however many there are. Give the path a stroke width and round caps. */
+export const dots = (pts: Pt[]) => pts.map(([x, y]) => `M${n(x)} ${n(y)}h.01`).join("");
+
+/** A ball of protons and neutrons (or any two kinds), packed like seeds in a sunflower. */
+export function Cluster({ count, r, colors, edge }: { count: number; r: number; colors: [string, string]; edge: string }) {
+  const at = (i: number): Pt => {
+    const [a, d] = [i * 2.4, r * 0.98 * Math.sqrt(i + 0.3)];
+    return [d * Math.cos(a), d * Math.sin(a)];
+  };
+  const all = Array.from({ length: count }, (_, i) => at(i)).reverse();
+  return (
+    <g fill="none" strokeLinecap="round">
+      <path d={dots(all)} stroke={edge} strokeWidth={n(r * 2 + 3)} />
+      <path d={dots(all.filter((_, i) => i % 5 < 3))} stroke={colors[0]} strokeWidth={n(r * 2)} />
+      <path d={dots(all.filter((_, i) => i % 5 >= 3))} stroke={colors[1]} strokeWidth={n(r * 2)} />
+    </g>
+  );
+}
+
 /** Words on the board. A halo keeps them readable over a drawing. */
 export function Label({ x, y, children, size = 26, color, anchor = "start", weight = 700, halo, opacity }: { x: number; y: number; children: ReactNode; size?: number; color: string; anchor?: "start" | "middle" | "end"; weight?: number; halo?: string; opacity?: number }) {
   return (

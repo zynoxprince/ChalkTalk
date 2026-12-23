@@ -3,7 +3,7 @@
 import { clamp01, smooth } from "@/lib/board/anim";
 import { pointAlong } from "@/lib/board/path";
 import { mulberry32 } from "@/lib/board/random";
-import { keyed, Label, lerp, line, mix, n, through, type Pt, type Sim } from "./kit";
+import { Arrow, keyed, Label, lerp, line, mix, n, through, type Pt, type Sim } from "./kit";
 
 const SUN = "#fbbf24";
 
@@ -276,6 +276,116 @@ export const greenhouse: Sim = (s) => {
       </Label>
       <Label x={tx} y={432} size={22} color={c.ink} anchor="middle" opacity={0.75}>
         in the end
+      </Label>
+    </>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+
+/** An ocean plate slides under a continent. It drags, sticks and slips (earthquakes); water from it melts the rock above (volcanoes). */
+export const tectonics: Sim = (s) => {
+  const { W, H, c, t } = s;
+  const time = s.still ? 4.6 : s.scrub !== null ? s.scrub * 14 + t * 0.15 : t;
+  const slide = time * 15;
+  const slab = through([[-20, 232], [W * 0.2, 233], [W * 0.39, 240], [W * 0.475, 268], [W * 0.55, 324], [W * 0.62, 392], [W * 0.68, 480]], 7);
+  const thick = 34;
+  const land: Pt[] = [[W * 0.455, 262], [W * 0.475, 218], [W * 0.52, 190], [W * 0.58, 176], [W * 0.63, 146], [W * 0.655, 154], [W * 0.695, 92], [W * 0.708, 76], [W * 0.726, 76], [W * 0.74, 92], [W * 0.785, 152], [W * 0.815, 134], [W * 0.86, 168], [W + 10, 162]];
+  const vent: Pt = [W * 0.717, 78];
+  const chamber: Pt = [W * 0.714, 236];
+  const source: Pt = [W * 0.655, 372];
+  // Every few seconds: a slip, then an eruption.
+  const [quake, erupt] = [(time + 1.2) % 5.2, (time + 4.4) % 7.5];
+  const jolt = quake < 0.7 && !s.still ? Math.sin(time * 75) * 2.6 * (1 - quake / 0.7) : 0;
+  const blast = erupt < 3 ? Math.sin(Math.PI * clamp01(erupt / 3)) : 0;
+  const [deep, hot] = s.dark ? ["#4a1a12", "#9a3412"] : ["#fdba8c", "#f97316"];
+  const loop = (cx: number, cy: number, rx: number, ry: number) =>
+    [0, 1, 2, 3].map((i) => {
+      const a = -time * 0.42 + (i * Math.PI) / 2;
+      const p = (q: number): Pt => [cx + rx * Math.cos(q), cy - ry * Math.sin(q)];
+      return <Arrow key={i} from={p(a)} to={p(a - 0.5)} color={s.dark ? "#fdba74" : "#9a3412"} width={5} head={13} opacity={0.65} />;
+    });
+  return (
+    <>
+      <linearGradient id={s.id("mantle")} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor={deep} />
+        <stop offset="1" stopColor={hot} />
+      </linearGradient>
+      <clipPath id={s.id("scene")}>
+        <rect x={10} y={10} width={W - 20} height={H - 20} rx={14} />
+      </clipPath>
+      <g clipPath={`url(#${s.id("scene")})`}>
+        <rect x={10} y={10} width={W - 20} height={250} fill={c.blue} opacity={s.dark ? 0.08 : 0.06} />
+        <rect x={10} y={222} width={W - 20} height={H} fill={`url(#${s.id("mantle")})`} />
+        {loop(W * 0.24, 356, W * 0.17, 56)}
+        {/* sea */}
+        <path d={`M10 ${n(160 + 2 * Math.sin(time * 2))}Q${n(W * 0.12)} ${n(154 + 3 * Math.sin(time * 1.7))} ${n(W * 0.25)} 160T${n(W * 0.6)} 160V270H10Z`} fill={s.dark ? "#1d4ed8" : "#7db8fb"} opacity={s.dark ? 0.6 : 0.85} />
+        {/* the plate that sinks */}
+        <path d={line(slab)} fill="none" stroke={s.dark ? "#cbd5e1" : "#1e293b"} strokeWidth={thick + 7} strokeLinejoin="round" />
+        <path d={line(slab)} fill="none" stroke={s.dark ? "#475569" : "#64748b"} strokeWidth={thick} strokeLinejoin="round" />
+        <path d={line(slab.map(([x, y]): Pt => [x, y - thick / 2 + 5]))} fill="none" stroke={s.dark ? "#78716c" : "#a8a29e"} strokeWidth={9} strokeLinejoin="round" />
+        {Array.from({ length: 17 }, (_, i) => {
+          const u = ((i + (slide / 52) % 1) / 17) % 1;
+          const [a, b] = [pointAlong(slab, u), pointAlong(slab, Math.min(1, u + 0.01))];
+          return <path key={i} d="M-7 -8L4 0L-7 8" transform={`translate(${n(a[0])} ${n(a[1] + 3)}) rotate(${n((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI)})`} fill="none" stroke={s.dark ? "#cbd5e1" : "#e2e8f0"} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" opacity={0.8} />;
+        })}
+        {/* rock that melts, and rises */}
+        {[0, 1, 2, 3, 4].map((i) => {
+          const u = (time * 0.17 + i / 5) % 1;
+          const [x, y] = [lerp(source[0], chamber[0], u) + Math.sin(u * 9 + i) * 7, lerp(source[1], chamber[1] + 14, u)];
+          return <path key={i} d={`M0 -17Q12 -2 12 5A12 12 0 0 1 -12 5Q-12 -2 0 -17Z`} transform={`translate(${n(x)} ${n(y)})`} fill="#fb923c" stroke="#fde047" strokeWidth={2.6} opacity={n(clamp01(u * 5) * clamp01((1 - u) * 6))} />;
+        })}
+        {/* the continent */}
+        <g transform={`translate(${n(jolt)} ${n(jolt * 0.6)})`}>
+          <path d={`${line(land)}V268Q${n(W * 0.76)} 296 ${n(W * 0.6)} 300Q${n(W * 0.52)} 296 ${n(W * 0.455)} 262Z`} fill={s.dark ? "#57534e" : "#d6c7ae"} stroke={s.dark ? "#d6d3d1" : "#44403c"} strokeWidth={4} strokeLinejoin="round" />
+          <path d={`M${n(W * 0.505)} 196L${n(W * 0.52)} 190L${n(W * 0.58)} 176L${n(W * 0.6)} 164M${n(W * 0.845)} 158L${n(W * 0.86)} 168L${n(W + 10)} 162`} fill="none" stroke={s.dark ? "#4ade80" : "#16a34a"} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={`M${n(chamber[0])} ${chamber[1]}L${n(vent[0])} ${vent[1]}`} stroke="#f97316" strokeWidth={n(9 + blast * 5)} strokeLinecap="round" />
+          <ellipse cx={n(chamber[0])} cy={chamber[1]} rx={46} ry={19} fill="#f97316" stroke="#fde047" strokeWidth={3} />
+          <path d={`M${n(chamber[0])} ${chamber[1] - 8}L${n(vent[0])} ${vent[1]}`} stroke="#fde047" strokeWidth={4} strokeLinecap="round" strokeDasharray="9 13" strokeDashoffset={n(-time * 60)} />
+        </g>
+        {/* eruption */}
+        {Array.from({ length: 6 }, (_, i) => {
+          const u = (time * 0.24 + i / 6) % 1;
+          return <circle key={i} cx={n(vent[0] + u * 62 + Math.sin(i * 3 + time) * 6)} cy={n(vent[1] - 6 - u * 58)} r={n(9 + u * 20 + blast * 5)} fill={s.dark ? "#a8a29e" : "#78716c"} opacity={n((0.25 + blast * 0.45) * (1 - u))} />;
+        })}
+        {blast > 0.05 &&
+          Array.from({ length: 11 }, (_, i) => {
+            const rnd = mulberry32(i * 77 + 1);
+            const u = (time * (0.8 + rnd() * 0.4) + rnd()) % 1;
+            const [vx, vy] = [(rnd() - 0.5) * 130, 95 + rnd() * 60];
+            return <circle key={i} cx={n(vent[0] + vx * u)} cy={n(vent[1] - vy * u + 150 * u * u)} r={n(5.5 - 2 * u)} fill={i % 2 ? "#fde047" : "#f97316"} opacity={n(blast * (1 - u * 0.6))} />;
+          })}
+        {/* earthquake */}
+        {quake < 1.6 && (() => {
+          const [x, y] = [W * 0.525, 290];
+          return (
+            <g transform={`translate(${n(x)} ${y})`} fill="none" stroke={s.dark ? "#fecaca" : "#dc2626"} strokeWidth={4}>
+              {[0, 0.35, 0.7].map((d) => {
+                const u = clamp01((quake - d * 0.6) / 1.1);
+                return u > 0 && u < 1 ? <circle key={d} r={n(10 + u * 84)} opacity={n(1 - u)} /> : null;
+              })}
+              <path d="M0 -17L5 -5L17 -4L7 4L11 16L0 9L-11 16L-7 4L-17 -4L-5 -5Z" fill="#fde047" strokeWidth={2.6} strokeLinejoin="round" opacity={n(1 - quake / 1.6)} />
+            </g>
+          );
+        })()}
+      </g>
+      <Label x={W * 0.05} y={142} size={26} color={c.blue}>
+        sea
+      </Label>
+      <Label x={W * 0.08} y={292} size={26} color="#fff" halo={s.dark ? "#1e293b" : "#334155"}>
+        ocean plate → a few cm a year
+      </Label>
+      <Label x={W * 0.845} y={212} size={26} color={s.dark ? "#fff" : "#292524"} anchor="middle">
+        continent
+      </Label>
+      <Label x={W * 0.7} y={H - 58} size={26} color="#fff" halo={s.dark ? "#4a1a12" : "#9a3412"}>
+        rock melts
+      </Label>
+      <Label x={W * 0.7} y={H - 30} size={26} color="#fff" halo={s.dark ? "#4a1a12" : "#9a3412"}>
+        and rises
+      </Label>
+      <Label x={W * 0.28} y={52} size={29} color={quake < 1.8 ? c.red : blast > 0.05 ? c.orange : c.ink} anchor="middle">
+        {quake < 1.8 ? "it sticks, then slips: an earthquake" : blast > 0.05 ? "melted rock breaks out: a volcano" : "one plate dives under the other"}
       </Label>
     </>
   );

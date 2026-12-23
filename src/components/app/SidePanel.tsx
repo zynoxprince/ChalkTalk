@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Icon } from "@/components/ui/Icon";
-import { fmt } from "@/components/player/Controls";
+import { fmt } from "@/lib/player/format";
 import { exportStudyNotesMd } from "@/lib/client/exportBoard";
 import type { SessionState } from "@/lib/client/session";
 import type { Timeline } from "@/lib/board/timeline";

@@ -1,13 +1,5 @@
-import {
-  isAnnotationKind,
-  isConnectorKind,
-  isElementKind,
-  isMotionKind,
-  type Action,
-  type Cell,
-  type Color,
-  type MotionKind,
-} from "@/lib/lesson/schema";
+import type { Action, Cell } from "@/lib/lesson/schema";
+import { isAnnotationKind, isConnectorKind, isElementKind, isMotionKind, type Color, type MotionKind } from "@/lib/lesson/vocabulary";
 import {
   BOARD_BG,
   CELL_H,
@@ -1788,29 +1780,17 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || layers[0], bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
     }
     case "algo": {
-      // Live algorithm / data-structure / LLM self-attention visualizer!
+      // Items are what it works on; without any, it brings its own example.
       const r = inset(rect, 10);
       const capH = text ? Math.min(44, r.h * 0.18) : 0;
       const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH - (text ? 8 : 0) };
       const mode = pickAlgo(a.expr, text);
-      const raw = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 8);
-      const items =
-        raw.length >= 2
-          ? raw
-          : mode === "attention"
-            ? ["The", "cat", "sat", "on", "it"]
-            : mode === "search"
-              ? ["4", "9", "15", "23", "31", "42", "58"]
-              : mode === "queue"
-                ? ["Task A", "Task B", "Task C", "Task D"]
-                : mode === "tree"
-                  ? ["Root", "Left", "Right", "A", "B", "C", "D"]
-                  : ["52", "18", "74", "31", "63", "25"];
+      const items = (a.items ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 8);
       const parts: Part[] = [
         { type: "algo", x: box.x, y: box.y, w: box.w, h: box.h, mode, items, color, tint: tintOf(a.color, "blue"), wash: washOf(a.color, "blue"), a: 0, b: text ? 0.84 : 1 },
       ];
       if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG }).part, a: 0.72, b: 1 });
-      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || `${mode} visualizer`, bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
+      return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || (simInfo(mode)?.label ?? mode), bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
     }
     default:
       return [];

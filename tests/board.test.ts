@@ -931,7 +931,7 @@ describe("expanded dynamic animations, elements & themes", () => {
     expect(detectExploreCapabilities(gh)).toMatchObject({ available: true, label: "Greenhouse Effect", scrubLabel: "CO₂ Level" });
 
     const blk = layoutScene([act({ id: "b", kind: "sim", expr: "blockchain", at: { col: 0, row: 0, w: 10, h: 4 } })]).elements;
-    expect(detectExploreCapabilities(blk)).toMatchObject({ available: true, label: "Blockchain Ledger", scrubLabel: "Tamper #102" });
+    expect(detectExploreCapabilities(blk)).toMatchObject({ available: true, label: "Blockchain Ledger", scrubLabel: "Change block 2" });
   });
 
   it("adds subtle dashed coordinate gridlines inside plotted graphs", () => {

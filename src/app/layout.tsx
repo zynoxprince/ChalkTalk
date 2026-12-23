@@ -26,8 +26,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${caveat.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="en" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} ${caveat.variable} h-full antialiased`}>
+      <body className="min-h-full flex flex-col">
+        {/* A link straight to a lesson shouldn't flash the landing page first. */}
+        <script dangerouslySetInnerHTML={{ __html: `if(/[?&]sample=/.test(location.search))document.documentElement.dataset.opening=""` }} />
+        {children}
+      </body>
     </html>
   );
 }

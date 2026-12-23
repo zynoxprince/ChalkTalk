@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useId, useMemo, type ReactNode, type RefObject } from "react";
 import { clamp01, easeOutCubic } from "@/lib/board/anim";
 import { FULL_VIEW } from "@/lib/board/camera";
 import { BOARD_H, BOARD_W, INK } from "@/lib/board/constants";
@@ -11,6 +11,7 @@ import { penAt } from "@/lib/board/pen";
 import { frameAt, type Frame, type FrameItem } from "@/lib/board/state";
 import { BOARD_THEMES, resolveThemeColor, type BoardTheme } from "@/lib/board/themes";
 import type { TimedElement, TimedScene, Timeline } from "@/lib/board/timeline";
+import { useReducedMotion } from "@/lib/client/reducedMotion";
 import { Backdrop } from "./Backdrop";
 import { ElementView } from "./BoardParts";
 import { Eraser, Pen, unwiped } from "./Tools";
@@ -40,13 +41,6 @@ export interface BoardProps {
   className?: string;
   children?: ReactNode;
 }
-
-const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
-const subscribeReducedMotion = (cb: () => void) => {
-  const mq = window.matchMedia(reducedMotionQuery);
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
-};
 
 /** With reduced motion, elements appear fully drawn at their cue, nothing moves and the camera stays put. */
 function settle(frame: Frame | null, reduced: boolean): Frame | null {
@@ -116,7 +110,7 @@ export function Board({
   children,
 }: BoardProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const reduced = useSyncExternalStore(subscribeReducedMotion, () => window.matchMedia(reducedMotionQuery).matches, () => false);
+  const reduced = useReducedMotion();
   const palette = BOARD_THEMES[theme] ?? BOARD_THEMES.paper;
 
   const answering = !!overlay;

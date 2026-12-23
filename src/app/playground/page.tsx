@@ -58,23 +58,14 @@ interface LabPreset {
 const OTHER_PRESETS: LabPreset[] = [
   { id: "solar", label: "Solar System", category: "Space", title: "Planets on Their Orbits", topic: "What is the speed of gravity?", action: labAction({ id: "solar", kind: "solar", items: ["Sun", "Mercury", "Venus", "Earth", "Mars"], expr: "disappear", color: "orange" }) },
   { id: "concentric", label: "Earth Cutaway", category: "Earth", title: "The Layers of the Earth", topic: "What are the layers of the Earth?", action: labAction({ id: "concentric", kind: "diagram", expr: "concentric", items: ["Inner Core", "Outer Core", "Mantle", "Crust", "Atmosphere"], color: "orange" }) },
-  { id: "stack", label: "3D AI Stack", category: "AI & CS", title: "The Layers of an AI App", topic: "How is a modern AI app built?", action: labAction({ id: "stack", kind: "diagram", expr: "stack", items: ["User App", "LLM Agents", "Weights & Attention", "GPU Kernels", "Silicon"], color: "blue" }) },
+  { id: "layers", label: "3D AI Stack", category: "AI & CS", title: "The Layers of an AI App", topic: "How is a modern AI app built?", action: labAction({ id: "layers", kind: "diagram", expr: "stack", items: ["User App", "LLM Agents", "Weights & Attention", "GPU Kernels", "Silicon"], color: "blue" }) },
   { id: "prism", label: "Prism", category: "Physics", title: "White Light Splits into Colours", topic: "Why does a prism split white light into a rainbow?", action: labAction({ id: "prism", kind: "field", expr: "prism", color: "blue" }) },
   { id: "tangent", label: "Sliding Tangent", category: "Maths & Money", title: "A Derivative Is a Slope", topic: "What is a derivative in calculus?", action: labAction({ id: "tangent", kind: "plot", text: "y = x²", expr: "x^2; -2..2 tangent", color: "blue" }) },
   { id: "spectrum", label: "EM Spectrum", category: "Physics", title: "The Electromagnetic Spectrum", topic: "What is the electromagnetic spectrum?", action: labAction({ id: "spectrum", kind: "spectrum", items: ["Radio", "Infrared", "Visible", "UV", "X-Ray", "Gamma"], expr: "Visible", color: "purple" }) },
 ];
 
-/** What the algorithm visualisers work on in the Lab. */
-const ALGO_ITEMS: Record<string, string[]> = {
-  attention: ["The", "cat", "sat", "on", "the", "mat"],
-  sort: ["64", "28", "72", "18", "52", "36"],
-  search: ["4", "11", "18", "25", "32", "41", "53", "67"],
-  merge_sort: ["38", "27", "43", "3", "9", "82", "10", "51"],
-  hash_table: ["Ada", "Ben", "Cleo", "Dan", "Eve", "Finn"],
-};
-
 const fromCatalogue = (kind: "sim" | "algo", list: readonly SimInfo[]): LabPreset[] =>
-  list.map(({ id, label, category, title, topic, color }) => ({ id, label, category, title, topic, action: labAction({ id, kind, expr: id, color, items: ALGO_ITEMS[id] ?? null }) }));
+  list.map(({ id, label, category, title, topic, color }) => ({ id, label, category, title, topic, action: labAction({ id, kind, expr: id, color }) }));
 
 const LAB_PRESETS: LabPreset[] = [...fromCatalogue("algo", ALGOS), ...fromCatalogue("sim", SIMS), ...OTHER_PRESETS];
 

@@ -15,9 +15,9 @@ import { BOARD_THEMES, resolveThemeColor, type ThemePalette } from "@/lib/board/
 import type { TimedElement } from "@/lib/board/timeline";
 import { SemanticIconFX, semanticIconIdle } from "./LivingDecor";
 import { hasRichActor, RichActor } from "./RichActors";
-import { DrawnSim, isDrawn } from "./sims";
-import { MachineView, SimView, SolarView, SpectrumView } from "./Simulations";
-import { AlgoView, DiagramView } from "./SimulationsExtra";
+import { LiveSim } from "./sims";
+import { MachineView, SolarView, SpectrumView } from "./Simulations";
+import { DiagramView } from "./SimulationsExtra";
 
 function local(part: Part, p: number) {
   if (part.b <= part.a) return p >= part.a ? 1 : 0;
@@ -1340,13 +1340,10 @@ function PartView({
     case "spectrum":
       return <SpectrumView part={part} lp={lp} since={since} palette={palette} still={still} uid={clipId} explore={explore} />;
     case "sim":
-      if (isDrawn(part.mode)) return <DrawnSim part={part} lp={lp} since={since} palette={palette} still={still} uid={clipId} explore={explore} />;
-      return <SimView part={part} lp={lp} since={since} palette={palette} still={still} uid={clipId} explore={explore} />;
+    case "algo":
+      return <LiveSim part={part} lp={lp} since={since} palette={palette} still={still} uid={clipId} explore={explore} />;
     case "diagram":
       return <DiagramView part={part} lp={lp} since={since} palette={palette} still={still} explore={explore} />;
-    case "algo":
-      if (isDrawn(part.mode)) return <DrawnSim part={part} lp={lp} since={since} palette={palette} still={still} uid={clipId} explore={explore} />;
-      return <AlgoView part={part} lp={lp} since={since} palette={palette} still={still} explore={explore} />;
     case "formula": {
       // 3Blue1Brown-style color-coded mathematical formula where each variable gets its own semantic hue!
       const tokens = part.text.match(/[A-Za-zΑ-Ωα-ω]+[²³⁰¹⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉]*|\d+(?:[.,]\d+)?|[=+\-×÷*/^()·]|\s+|./g) ?? [part.text];
