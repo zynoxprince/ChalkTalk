@@ -124,7 +124,7 @@ flowchart LR
 | JavaScript needed before it responds | 315 KB | 158 KB |
 | Lesson playback with a 4× slower CPU | 50–54 fps | 60 fps |
 | Frames in which nothing had moved | 1 in 4 | none |
-| First words of a new lesson, voiced | 2.7 s | 0.9 s, or at once when cached |
+| First words of a new lesson, voiced (timed at the speech service, not in the browser) | 2.7 s | 0.9 s, or at once when cached |
 
 More detail, including the data model and the player state machine: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
