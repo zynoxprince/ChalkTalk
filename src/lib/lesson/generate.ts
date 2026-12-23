@@ -25,31 +25,45 @@ const QUESTION_START = /^(how|why|what|when|where|who|which|can|could|does|do|di
 
 /**
  * The tutor's first words, built from the topic in code so they can be voiced
- * the instant the learner clicks, before any model has answered. Topics that
- * wouldn't read well aloud get a generic line.
+ * the instant the learner clicks, before any model has answered. They come as
+ * two lines, voiced at the same time: a few words that are the same for
+ * everybody, so they're ready first (and from then on cached, since the same
+ * words have the same address), and the line about the topic, which is ready by
+ * the time those have been said. Topics that wouldn't read well aloud get a
+ * generic line.
  */
-export function openerLine(topic: string): string {
+export function openerLines(topic: string): [greeting: string, line: string] {
   const t = topic.replace(/\s+/g, " ").trim().replace(/[?.!\s]+$/, "");
   let h = 0;
   for (const ch of t) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
   const pick = <T,>(xs: T[]) => xs[Math.abs(h) % xs.length];
   const speakable = t.length >= 2 && t.length <= 80 && t.split(" ").length <= 14 && /^[\p{L}\p{N} ,'’()&/-]+$/u.test(t);
-  // About five seconds of speech: long enough to cover writing and voicing the hook that follows.
-  if (!speakable) return pick(["Great topic. Let's work through it together on the board, one step at a time.", "Let's dig into this together. We'll build up the whole picture on the board, one step at a time."]);
+  // About five seconds of speech in all: long enough to cover writing and voicing the hook that follows.
+  if (!speakable)
+    return pick([
+      ["Great topic.", "Let's work through it together on the board, one step at a time."],
+      ["Ooh, I like this one.", "We'll build up the whole picture on the board together, one step at a time."],
+    ]);
   const T = t.charAt(0).toUpperCase() + t.slice(1);
   if (QUESTION_START.test(t))
     return pick([
-      `Great question! ${T}? Let's work it out together on the board, one step at a time.`,
-      `${T}? That's a great thing to wonder about. Let's find out, one step at a time.`,
-      `Good question. ${T}? Let's figure it out together, and draw it out as we go.`,
+      ["Great question!", `${T}? Let's work it out together on the board, one step at a time.`],
+      ["Ooh, I like this one.", `${T}? Let's find out together, one step at a time.`],
+      ["Good question.", `${T}? Let's figure it out together, and draw it out as we go.`],
     ]);
-  return pick([`${T}! Let's explore it together on the board, one step at a time.`, `${T}. A great one to draw out. Let's break it down, step by step.`, `${T}: let's dive in and build up the whole picture on the board together.`]);
+  return pick([
+    ["Great topic.", `${T}! Let's explore it together on the board, one step at a time.`],
+    ["Ooh, I like this one.", `${T}. Let's break it down, and draw it out step by step.`],
+    ["Great topic.", `${T}: let's dive in and build up the whole picture on the board together.`],
+  ]);
 }
 
-/** The opening segment: voiced immediately while the hook and the plan are being written. */
-export function openerSegment(topic: string): Segment {
-  const narration = openerLine(topic);
-  return { id: "intro-0", narration, sig: signNarration(narration), actions: [] };
+/** How many intro lines the opener is: the hook comes after them. */
+export const OPENER_LINES = 2;
+
+/** The opening segments: voiced immediately while the hook and the plan are being written. */
+export function openerSegments(topic: string): Segment[] {
+  return openerLines(topic).map((narration, i) => ({ id: `intro-${i}`, narration, sig: signNarration(narration), actions: [] }));
 }
 
 /** A tiny, fast call: the opening line and a hero drawing, voiced while the plan is written. */
@@ -77,8 +91,8 @@ export async function generateHook(topic: string, level: Level): Promise<{ refus
         ],
       },
     ],
-    // intro-0 is the instant opener; the hook is the second line.
-    { sceneId: "intro", sign: signNarration, maxSegments: 1, startIndex: 1 },
+    // The instant opener comes first.
+    { sceneId: "intro", sign: signNarration, maxSegments: 1, startIndex: OPENER_LINES },
   );
   return { refusal: null, segment: segment ?? null };
 }
@@ -101,7 +115,7 @@ export async function generateOutline(topic: string, level: Level): Promise<Outl
 }
 
 /** The agenda line is built from the plan in code: no extra model call, always in sync. */
-export function agendaSegment(outline: Outline, index = 1): Segment {
+export function agendaSegment(outline: Outline, index: number): Segment {
   const titles = outline.chapters.map((c) => c.title.trim().replace(/[.!?]+$/, ""));
   const spoken =
     titles.length === 3
