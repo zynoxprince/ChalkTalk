@@ -297,6 +297,8 @@ export type Part =
       w: number;
       h: number;
       mode: SimMode;
+      /** Settings, such as an interest rate, so that it matches what's being said. */
+      items: string[];
       color: string;
       tint: string;
       wash: string;
@@ -671,6 +673,18 @@ export function placeCell(occ: Occupancy, want: Cell | null, kind: string): Cell
   const fallback = desired ?? clampCell({ col: 0, row: 0, ...def });
   occ.mark(fallback);
   return fallback;
+}
+
+/** A simulation has labels of its own to read, so it takes the free room around it, up to about 9 × 5 cells. */
+function growCell(c: Cell, free: (c: Cell) => boolean): Cell {
+  for (let best = c; ; ) {
+    const taller = best.h < 5 ? [{ ...best, h: best.h + 1 }, { ...best, row: best.row - 1, h: best.h + 1 }] : [];
+    const wider = best.w < 9 ? [{ ...best, w: best.w + 1 }, { ...best, col: best.col - 1, w: best.w + 1 }] : [];
+    // They're drawn for a space about 1.7 times as wide as it's high.
+    const next = (best.w < best.h * 1.7 ? [...wider, ...taller] : [...taller, ...wider]).find((n) => n.col >= 0 && n.row >= 0 && free(n));
+    if (!next) return best;
+    best = next;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1754,7 +1768,7 @@ function buildElement(a: Action, rect: Rect, warnings: string[]): BoardElement[]
       const box: Rect = { x: r.x, y: r.y, w: r.w, h: r.h - capH - (text ? 8 : 0) };
       const mode = pickSim(a.expr, text);
       const parts: Part[] = [
-        { type: "sim", x: box.x, y: box.y, w: box.w, h: box.h, mode, color, tint: tintOf(a.color, "blue"), wash: washOf(a.color, "blue"), a: 0, b: text ? 0.84 : 1 },
+        { type: "sim", x: box.x, y: box.y, w: box.w, h: box.h, mode, items: (a.items ?? []).map((s) => s.trim()).filter(Boolean), color, tint: tintOf(a.color, "blue"), wash: washOf(a.color, "blue"), a: 0, b: text ? 0.84 : 1 },
       ];
       if (text) parts.push({ ...textPart(text, { x: r.x - 10, y: r.y + r.h - capH, w: r.w + 20, h: capH }, INK.ink, { max: 40, min: 16, maxLines: 1, anchor: "middle", halo: BOARD_BG }).part, a: 0.72, b: 1 });
       return [el({ id: a.id, actionId: a.id, kind: a.kind, label: text || (simInfo(mode)?.label ?? mode), bbox: r, parts, natural: 1.5, slideIn: "up", ambient: true })];
@@ -2034,10 +2048,18 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
   };
   const acts = actions.map((a) => ({ ...a, id: uniq(a.id) }));
 
+  /** The cell to ask for: a simulation may have what nobody else on this board wants. */
+  const wants = (a: Action): Cell | null => {
+    if (a.kind !== "sim" && a.kind !== "algo") return a.at;
+    const others = new Occupancy();
+    for (const o of acts) if (o !== a && o.at && isElementKind(o.kind)) others.mark(clampCell(o.at));
+    return growCell(clampCell(a.at ?? { col: 0, row: 0, ...DEFAULT_SIZE[a.kind] }), (c) => others.fits(c) && occ.fits(c));
+  };
+
   // Pass 1: things that take space.
   for (const a of acts) {
     if (!isElementKind(a.kind)) continue;
-    const cell = placeCell(occ, a.at, a.kind);
+    const cell = placeCell(occ, wants(a), a.kind);
     const built = buildElement(a, cellRect(cell), warnings);
     if (!built.length) {
       warnings.push(`nothing to draw for ${a.id}`);
@@ -2099,7 +2121,7 @@ export function layoutScene(actions: Action[], opts: LayoutOptions = {}): SceneL
         // Offsets measured across the pair's line in a fixed order, so A→B and B→A land on opposite sides.
         const [u, v] = from.ids.join(",") <= to.ids.join(",") ? [c1, c2] : [c2, c1];
         const len = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1;
-        const off = (k - (n - 1) / 2) * 36;
+        const off = (k - (n - 1) / 2) * (a.kind === "stream" || a.kind === "beam" ? 60 : 36); // streams carry labels
         shift = [(-(v[1] - u[1]) / len) * off, ((v[0] - u[0]) / len) * off];
       }
       const { route, side } = connectorRoute(from, to, shift);
@@ -2245,7 +2267,8 @@ function buildMotion(a: Action, target: Ref, to: Ref | null): BoardElement {
     // A dotted orbit path through the target's current position, then it starts to travel.
     const C = center(to.bbox);
     const P = center(T);
-    const ky = Math.abs(P[1] - C[1]) > Math.abs(P[0] - C[0]) * 1.5 ? 0.85 : 0.55;
+    // Seen at a slant, unless it's asked to be round (from straight above).
+    const ky = /round|circle|circular/i.test(a.expr ?? "") ? 1 : Math.abs(P[1] - C[1]) > Math.abs(P[0] - C[0]) * 1.5 ? 0.85 : 0.55;
     const R0 = Math.max(40, Math.hypot(P[0] - C[0], (P[1] - C[1]) / ky));
     // The ring stays on the board, below the title (what rides on it may peek past the edge for a
     // moment); if it has to shrink, the element glides onto it as it starts to travel. It may pass in

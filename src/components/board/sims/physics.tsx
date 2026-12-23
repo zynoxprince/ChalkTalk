@@ -2,7 +2,7 @@
 
 import { clamp01, smooth } from "@/lib/board/anim";
 import { mulberry32, reflect } from "@/lib/board/random";
-import { Arrow, keyed, Label, lerp, line, mix, n, Spark, TAU, type Pt, type Sim } from "./kit";
+import { Arrow, keyed, Label, lerp, line, mix, n, setting, Spark, TAU, type Pt, type Sim } from "./kit";
 
 /** A steel tone that works on every board. */
 const steel = (dark: boolean) => (dark ? { light: "#94a3b8", mid: "#64748b", deep: "#334155" } : { light: "#e2e8f0", mid: "#94a3b8", deep: "#475569" });
@@ -300,12 +300,13 @@ export const projectile: Sim = (s) => {
   const v = Math.sqrt((W - x0 - 74) * g); // so that 45° just fits
   const cycle = 4.9;
   const round = s.scrub !== null ? 0 : Math.floor(t / cycle);
-  const aim = s.scrub !== null ? 15 + s.scrub * 68 : s.still ? 45 : AIMS[(round + 1) % AIMS.length];
+  const given = setting(s.items, /(\d+)\s*(?:°|deg)/i);
+  const aim = s.scrub !== null ? 15 + s.scrub * 68 : given ? Math.min(83, Math.max(12, given)) : s.still ? 45 : AIMS[(round + 1) % AIMS.length];
   const a = (aim * Math.PI) / 180;
   const [vx, vy] = [v * Math.cos(a), v * Math.sin(a)];
   const flight = (2 * vy) / g;
   const pause = 1.1;
-  const time = s.still ? flight * 0.32 : s.scrub !== null ? t % (flight + pause) : t % cycle;
+  const time = s.still ? flight * 0.68 : s.scrub !== null ? t % (flight + pause) : t % cycle;
   const now = Math.min(flight, time);
   const at = (q: number): Pt => [x0 + vx * q, ground - vy * q + 0.5 * g * q * q];
   const arc = (deg: number) => {
@@ -325,7 +326,7 @@ export const projectile: Sim = (s) => {
     <>
       <rect x={10} y={ground} width={W - 20} height={H - ground - 10} rx={10} fill={c.green} opacity={s.dark ? 0.2 : 0.13} />
       <line x1={10} y1={ground} x2={W - 10} y2={ground} stroke={c.green} strokeWidth={4} strokeLinecap="round" />
-      {s.scrub === null &&
+      {s.scrub === null && !given &&
         AIMS.map((d, i) => {
           const tried = round >= AIMS.length || ((round + 1) % AIMS.length > i && round > 0) || (i !== (round + 1) % AIMS.length && round > i);
           return d !== aim && tried ? <path key={d} d={line(arc(d))} fill="none" stroke={c.ink} strokeWidth={2} strokeDasharray="3 9" opacity={0.3} /> : null;

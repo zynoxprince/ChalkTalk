@@ -2,23 +2,25 @@
 
 import { clamp01, smooth } from "@/lib/board/anim";
 import { mulberry32 } from "@/lib/board/random";
-import { Arrow, keyed, Label, lerp, line, mix, n, remember, TAU, type Pt, type Sim } from "./kit";
+import { Arrow, keyed, Label, lerp, line, mix, n, remember, setting, TAU, type Pt, type Sim } from "./kit";
 
-const money = (v: number) => `$${Math.round(v).toLocaleString("en-US")}`;
 
 /** Interest is paid on the interest too, so the same percentage adds more every year. */
 export const compoundGrowth: Sim = (s) => {
   const { W, H, c, t } = s;
-  const years = 40;
-  const rate = s.scrub !== null ? 0.01 + Math.round(s.scrub * 11) / 100 : 0.07;
+  const years = Math.min(60, Math.max(5, setting(s.items, /(\d+)\s*(?:years?|yrs?)\b/i) ?? 40));
+  const given = setting(s.items, /([\d.]+)\s*%/);
+  const rate = s.scrub !== null ? 0.01 + Math.round(s.scrub * 11) / 100 : Math.min(0.25, Math.max(0.005, (given ?? 7) / 100));
+  const coin = s.items.join(" ").match(/[$€£₹¥]/)?.[0] ?? "$";
+  const money = (v: number) => `${coin}${Math.round(v).toLocaleString("en-US")}`;
   const run = 10;
   const clock = s.still ? years : s.scrub !== null ? years : Math.min(years, ((t % (run + 5)) / run) ** 1.15 * years);
-  const saved = 100;
+  const saved = Math.max(1, setting(s.items, /[$€£₹¥]\s*([\d.]+)/) ?? 100);
   const at = (y: number) => saved * (1 + rate) ** y;
   const plain = (y: number) => saved * (1 + rate * y);
   const [x0, x1, foot, top] = [44, W * 0.68, H - 58, 74];
   // The scale leaves room for what's still to come, and grows with the slider.
-  const most = Math.max(at(years), 700);
+  const most = Math.max(at(years), saved * 2.5);
   const barW = (x1 - x0) / (years + 1);
   const Y = (v: number) => foot - (v / most) * (foot - top);
   const year = Math.floor(clock + 0.001);
@@ -65,13 +67,13 @@ export const compoundGrowth: Sim = (s) => {
             </g>
           ) : null;
         })}
-      {[0, 10, 20, 30, 40].map((y) => (
+      {Array.from({ length: years + 1 }, (_, y) => y).filter((y) => y % (years > 25 ? 10 : years > 10 ? 5 : 1) === 0).map((y) => (
         <Label key={y} x={x0 + (y + 0.5) * barW} y={foot + 32} size={23} color={c.ink} anchor="middle" opacity={0.75}>
           {y === 0 ? "now" : y}
         </Label>
       ))}
       <Label x={x0 + 4} y={42} size={28} color={c.accent}>
-        {Math.round(rate * 100)}% a year: it doubles every {doubles.toFixed(0)} years
+        {+(rate * 100).toFixed(1)}% a year: it doubles every {doubles.toFixed(0)} years
       </Label>
       <Label x={px} y={110} size={23} color={c.ink} opacity={0.75}>
         after {year} {year === 1 ? "year" : "years"}
@@ -446,7 +448,7 @@ const WARPS: Warp[] = [
 export const gridWarp: Sim = (s) => {
   const { W, H, c, t } = s;
   const each = 3;
-  const clock = s.scrub !== null ? s.scrub * (WARPS.length - 1) : s.still ? 4 : (t / each) % WARPS.length;
+  const clock = s.scrub !== null ? s.scrub * (WARPS.length - 1) : s.still ? 4.9 : (t / each) % WARPS.length;
   const k = Math.min(WARPS.length - 1, Math.floor(clock));
   const u = s.scrub !== null ? clock - k : smooth((clock - k) / 0.55);
   // While running, each step ends on its own shape; by hand, the slider moves from one to the next.

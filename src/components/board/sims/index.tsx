@@ -57,6 +57,7 @@ pack(() => import("./earth"), {
   water_cycle: (m) => m.waterCycle,
   greenhouse: (m) => m.greenhouse,
   tectonics: (m) => m.tectonics,
+  sun_angle: (m) => m.sunAngle,
 });
 pack(() => import("./space"), {
   seasons: (m) => m.seasons,
@@ -126,12 +127,15 @@ export function preloadSims(scenes: readonly { elements: readonly { parts: reado
   for (const scene of scenes) for (const el of scene.elements) for (const part of el.parts) if (part.type === "sim" || part.type === "algo") void loadSim(part.mode);
 }
 
+/** How to draw one, once its pack is here. */
+export const drawingOf = (mode: Mode): Sim | undefined => ready.get(mode);
+
 const empty: Sim = () => null;
 
 /** A live simulation or algorithm. Until its pack arrives there's just the frame. */
 export function LiveSim(props: SimViewProps) {
   const { mode } = props.part;
-  const draw = useSyncExternalStore(subscribe, () => ready.get(mode) ?? empty, () => empty);
+  const draw = useSyncExternalStore(subscribe, () => drawingOf(mode) ?? empty, () => empty);
   useEffect(() => void loadSim(mode), [mode]);
   return <SimStage draw={draw} {...props} />;
 }

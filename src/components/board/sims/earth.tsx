@@ -390,3 +390,83 @@ export const tectonics: Sim = (s) => {
     </>
   );
 };
+
+/* ------------------------------------------------------------------ */
+
+/** High, then low, then high again: [seconds, 0..1]. */
+const SUN_HEIGHT: [number, number][] = [[0, 0.95], [7, 0.95], [9.5, 0.06], [18, 0.06], [20.5, 0.95]];
+
+/** The beam is always the same. Coming in low it's smeared over more ground, so every spot gets less. */
+export const sunAngle: Sim = (s) => {
+  const { W, H, c, t } = s;
+  const k = s.scrub ?? (s.still ? 0.06 : keyed(SUN_HEIGHT, t));
+  const height = lerp(21, 68, k); // degrees above the horizon
+  const a = (height * Math.PI) / 180;
+  const strength = Math.sin(a);
+  const [ground, mid, beam] = [344, W * 0.36, 96];
+  const patch = beam / strength;
+  const far = 268;
+  const sun: Pt = [mid - far * Math.cos(a) * 1.04, ground - far * Math.sin(a) * 1.04];
+  const hot = mix("#60a5fa", "#f97316", clamp01((strength - 0.3) / 0.62));
+  const rays = 7;
+  const px = W * 0.72;
+  const warmth = lerp(26, 206, clamp01((strength - 0.25) / 0.7));
+  const high = k > 0.5;
+  return (
+    <>
+      <clipPath id={s.id("sky")}>
+        <rect x={10} y={10} width={n(W * 0.67)} height={ground - 10} rx={14} />
+      </clipPath>
+      <g clipPath={`url(#${s.id("sky")})`}>
+        <rect x={10} y={10} width={n(W * 0.67)} height={ground} fill={c.blue} opacity={s.dark ? 0.12 : 0.07} />
+        {/* the path the sun takes */}
+        <path d={`M${n(mid - far * 1.04)} ${ground}A${n(far * 1.04)} ${n(far * 1.04)} 0 0 1 ${n(mid)} ${n(ground - far * 1.04)}`} fill="none" stroke={c.ink} strokeWidth={2} strokeDasharray="4 9" strokeLinecap="round" opacity={0.3} />
+        <polygon points={`${n(mid - patch / 2)},${ground} ${n(mid + patch / 2)},${ground} ${n(sun[0] + (beam / 2) * Math.sin(a))},${n(sun[1] - (beam / 2) * Math.cos(a))} ${n(sun[0] - (beam / 2) * Math.sin(a))},${n(sun[1] + (beam / 2) * Math.cos(a))}`} fill={SUN} opacity={0.3} />
+        {Array.from({ length: rays }, (_, i) => {
+          const off = (i / (rays - 1) - 0.5) * beam * 0.88;
+          const to: Pt = [mid + off / strength, ground - 3];
+          const from: Pt = [sun[0] + off * Math.sin(a), sun[1] - off * Math.cos(a)];
+          return <line key={i} x1={n(from[0])} y1={n(from[1])} x2={n(to[0])} y2={n(to[1])} stroke="#f59e0b" strokeWidth={4} strokeLinecap="round" strokeDasharray="15 17" strokeDashoffset={n(-t * 120 - i * 9)} />;
+        })}
+        <circle cx={n(sun[0])} cy={n(sun[1])} r={62} fill={SUN} opacity={0.2} />
+        <circle cx={n(sun[0])} cy={n(sun[1])} r={40} fill={SUN} stroke="#f59e0b" strokeWidth={3} />
+      </g>
+      {/* the ground, and the patch it lights */}
+      <path d={`M10 ${ground}H${n(W * 0.67 + 10)}V${ground + 40}Q${n(W * 0.34)} ${ground + 52} 10 ${ground + 40}Z`} fill={s.dark ? "#1f5138" : "#a7dfb6"} />
+      <path d={`M10 ${ground}H${n(W * 0.67 + 10)}`} stroke={c.green} strokeWidth={4} strokeLinecap="round" />
+      <rect x={n(mid - patch / 2)} y={ground - 2} width={n(patch)} height={24} rx={8} fill={hot} />
+      {/* the same number of sparks of warmth, crowded or spread */}
+      {Array.from({ length: 14 }, (_, i) => {
+        const rnd = mulberry32(i * 19 + 4);
+        const u = (t * (0.7 + rnd() * 0.4) + rnd()) % 1;
+        return <circle key={i} cx={n(mid + ((i + 0.5) / 14 - 0.5) * patch * 0.94)} cy={n(ground - 6 - u * 40)} r={5} fill={hot} opacity={n(Math.sin(Math.PI * u) * 0.9)} />;
+      })}
+      <path d={`M${n(mid - patch / 2)} ${ground + 30}v9H${n(mid + patch / 2)}v-9`} fill="none" stroke={c.ink} strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" />
+      <Label x={mid} y={ground + 74} size={27} color={c.ink} anchor="middle">
+        {high ? "all on one small patch" : `the same light, ${(patch / beam).toFixed(1)}× the ground`}
+      </Label>
+      <Label x={W * 0.67 - 8} y={48} size={28} color={high ? c.orange : c.blue} anchor="end">
+        sun {Math.round(height)}° up
+      </Label>
+      {/* how warm it gets */}
+      <Label x={px + (W - px) / 2 - 12} y={62} size={40} color={high ? c.orange : c.blue} anchor="middle">
+        {high ? "Summer" : "Winter"}
+      </Label>
+      <rect x={n(px + 58)} y={92} width={26} height={232} rx={13} fill={s.dark ? "#0f172a" : "#fff"} stroke={c.ink} strokeWidth={3} />
+      <circle cx={n(px + 71)} cy={336} r={25} fill={hot} stroke={c.ink} strokeWidth={3} />
+      <rect x={n(px + 65)} y={n(326 - warmth)} width={12} height={n(warmth)} rx={6} fill={hot} />
+      <Label x={px + 104} y={130} size={25} color={c.ink} opacity={high ? 1 : 0.4}>
+        hot
+      </Label>
+      <Label x={px + 104} y={292} size={25} color={c.ink} opacity={high ? 0.4 : 1}>
+        cold
+      </Label>
+      <Label x={px + (W - px) / 2 - 12} y={H - 40} size={26} color={c.ink} anchor="middle">
+        every spot gets
+      </Label>
+      <Label x={px + (W - px) / 2 - 12} y={H - 12} size={26} color={high ? c.orange : c.blue} anchor="middle">
+        {high ? "a lot" : "only a little"}
+      </Label>
+    </>
+  );
+};

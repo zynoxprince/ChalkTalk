@@ -33,6 +33,9 @@ const LEAD = 0.62;
 const BEAT = 1.45;
 /** After this long without new drawing, pull back to show the whole board. */
 const DRIFT = 3.0;
+/** Drawings this recent (seconds) stay in the picture with a new one, if the view is still at least this close. */
+const COMPANY = 5;
+const COMPANY_ZOOM = 1.12;
 
 /** Middle of the view and the logarithm of its width, so equal steps look like equal amounts of zoom. */
 type Vec = [number, number, number];
@@ -197,9 +200,15 @@ export function planCamera(elements: Focusable[], start: number, contentEnd: num
   };
 
   beats.forEach((beat, i) => {
+    // Something new is usually about what came just before it: keep that in the picture
+    // too, as long as it's still a closer view than the whole board.
+    let focusRect = beat.rect;
+    for (const other of els.filter((e) => e.start < beat.t0 && e.start > beat.t0 - COMPANY).reverse()) {
+      const wider = unite(focusRect, other.bbox);
+      if (BOARD_W / frame(wider).w >= COMPANY_ZOOM) focusRect = wider;
+    }
     // Context-aware anti-half-crop framing: if framing this beat awkwardly slices
     // any visible labeled box, note, equation, or hero element in half, widen to keep it intact!
-    let focusRect = beat.rect;
     let target = frame(focusRect);
     for (const other of els) {
       if (other.start > beat.t0 + 1.2 || other.bbox.w < 130 || other.bbox.h < 64) continue;

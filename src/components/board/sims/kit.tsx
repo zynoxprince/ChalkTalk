@@ -49,6 +49,7 @@ export interface Stage {
   /** The learner's slider (0..1), or null while it runs by itself. */
   scrub: number | null;
   freq: number;
+  /** What an algorithm works on, or a simulation's settings. */
   items: string[];
   /** A unique name for clip paths and gradients. */
   id: (name: string) => string;
@@ -78,6 +79,15 @@ export function through(pts: Pt[], between = 8): Pt[] {
     }
   }
   return out;
+}
+
+/** The first number in a simulation's settings that looks like this, e.g. /(\d+)\s*%/. */
+export function setting(items: string[], like: RegExp): number | null {
+  for (const item of items) {
+    const found = item.replace(/(\d),(?=\d{3})/g, "$1").match(like);
+    if (found && Number.isFinite(Number(found[1]))) return Number(found[1]);
+  }
+  return null;
 }
 
 /** A value that eases from one [time, value] to the next, and starts over at the end. */
@@ -122,7 +132,7 @@ export function SimStage({ draw, part, lp, since, palette, still, explore, uid =
     c: { ink: of("#1f2937"), blue: of("#2563eb"), green: of("#15803d"), orange: of("#ea580c"), purple: of("#7c3aed"), red: of("#dc2626"), accent: of(part.color), bg: palette.bg },
     scrub: explore?.scrub ?? null,
     freq: explore?.freqMul ?? 1,
-    items: part.type === "algo" ? part.items : [],
+    items: part.items,
     id: (name) => `${safe}_${name}`,
   };
   return (
