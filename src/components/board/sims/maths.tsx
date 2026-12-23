@@ -14,7 +14,9 @@ export const compoundGrowth: Sim = (s) => {
   const coin = s.items.join(" ").match(/[$€£₹¥]/)?.[0] ?? "$";
   const money = (v: number) => `${coin}${Math.round(v).toLocaleString("en-US")}`;
   const run = 10;
-  const clock = s.still ? years : s.scrub !== null ? years : Math.min(years, ((t % (run + 5)) / run) ** 1.15 * years);
+  // It runs on a little past the last year, until that bar has grown to its full height too.
+  const end = years + 0.6;
+  const clock = s.still || s.scrub !== null ? end : Math.min(end, ((t % (run + 5)) / run) ** 1.15 * end);
   const saved = Math.max(1, setting(s.items, /[$€£₹¥]\s*([\d.]+)/) ?? 100);
   const at = (y: number) => saved * (1 + rate) ** y;
   const plain = (y: number) => saved * (1 + rate * y);
@@ -23,7 +25,7 @@ export const compoundGrowth: Sim = (s) => {
   const most = Math.max(at(years), saved * 2.5);
   const barW = (x1 - x0) / (years + 1);
   const Y = (v: number) => foot - (v / most) * (foot - top);
-  const year = Math.floor(clock + 0.001);
+  const year = Math.min(years, Math.floor(clock + 0.001));
   const now = at(year);
   const doubles = Math.log(2) / Math.log(1 + rate);
   const px = W * 0.735;
