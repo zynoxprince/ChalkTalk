@@ -73,7 +73,7 @@ Keyboard: <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> ±5 s · 
 | Part | How it's produced |
 | --- | --- |
 | Lesson plan, narration, drawings, recap, quiz | **Live** — generated per request by an LLM (default `google/gemini-4-hydrogen` via OpenRouter) |
-| Narration audio | **Live** — synthesised per line by Gemini TTS (`google/gemini-3.8-flash-tts`, voice `Sulafat`) via OpenRouter, with an OpenRouter audio model (`openai/gpt-audio-mini`) as the backup voice |
+| Narration audio | **Live** — synthesised per line by Gemini TTS (`google/gemini-3.8-flash-lite-tts`, voice `Sulafat`) via OpenRouter, with an OpenRouter audio model (`openai/gpt-audio-mini`) as the backup voice |
 | Answers to your questions | **Live** — generated with the lesson and the current board as context, then voiced |
 | The whiteboard drawing | Rendered by ChalkTalk's own engine from the model's board instructions (deterministic code, not images) |
 | "Ready-made lessons" on the home page | **Prepared**: script, narration and quiz come from the same pipeline; the boards were finished by hand to show what the engine can do. Stored as static JSON + MP3 files, so they start instantly and work even if the AI service is down. They're labelled "Sample". |
@@ -183,7 +183,7 @@ Visit **`/playground`** to see the whiteboard engine play a hand-written lesson 
 | `TUTOR_MODEL` | no | `LESSON_MODEL` | Answers questions |
 | `LESSON_REASONING` / `TUTOR_REASONING` | no | `minimal` | Reasoning effort; lower is faster |
 | `MODEL_PROVIDERS` | no | `google-ai-studio` for Google models | Preferred OpenRouter endpoints for the lesson and tutor models, in order (others remain as fallbacks); `auto` lets OpenRouter choose |
-| `TTS_MODEL` | no | `google/gemini-3.8-flash-tts` | Narrator: any OpenRouter text-to-speech model (`google/gemini-3.8-flash-lite-tts` is faster), or an audio chat model such as `openai/gpt-audio-mini` |
+| `TTS_MODEL` | no | `google/gemini-3.8-flash-lite-tts` | Narrator: any OpenRouter text-to-speech model (`google/gemini-3.8-flash-tts` is the bigger, slower one), or an audio chat model such as `openai/gpt-audio-mini` |
 | `TTS_VOICE` | no | `Sulafat` | Narrator voice (for Gemini: `Achird`, `Kore`, `Charon`, …) |
 | `TTS_STYLE` | no | a warm, upbeat teacher | Delivery direction for models that take one |
 | `BACKUP_TTS_MODEL` | no | `openai/gpt-audio-mini` | Reads a line if the narrator fails (`none` to turn off) |
