@@ -123,6 +123,8 @@ export interface MotionEffect {
   /** Direction angle in radians (used by launch speed lines & force arcs). */
   angle?: number;
   color?: string;
+  /** 0..1, how strong it shows (1 unless it says otherwise). */
+  strength?: number;
 }
 
 /** How an element is moved at a moment: `move` applies to all of it, `turn` only to its drawing (captions stay upright). */
@@ -627,7 +629,8 @@ export function motionTransform(motions: readonly TimedMotion[] | undefined, bbo
         const pulse = 1 + swell(bbox, 0.055) * Math.sin(s * 3.4) * ramp;
         scaleX *= pulse;
         scaleY *= pulse;
-        effects.push({ type: "glow", phase: (s * 0.55) % 1, at: c, color: m.color });
+        // It draws the eye for a few seconds, then only glimmers.
+        effects.push({ type: "glow", phase: (s * 0.55) % 1, at: c, color: m.color, strength: 0.35 + 0.65 * Math.exp(-Math.max(0, s - 3.5) / 2.5) });
         break;
       }
     }

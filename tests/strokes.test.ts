@@ -6,7 +6,7 @@ import { fallTime, motionTransform } from "@/lib/board/motion";
 import { lengthOf, pointAlong } from "@/lib/board/path";
 import { penAt } from "@/lib/board/pen";
 import { hatchFill, roughCurve, roughEllipse, roughLine, roughLinear, roughPath, roughRect } from "@/lib/board/rough";
-import { penState, type FrameItem } from "@/lib/board/state";
+import { frameAt, penState, type FrameItem } from "@/lib/board/state";
 import { compileTimeline, type AudioInfo } from "@/lib/board/timeline";
 import { FIXTURE_SCENES } from "@/lib/lesson/fixture";
 import type { Action, MotionKind, Scene } from "@/lib/lesson/schema";
@@ -249,6 +249,25 @@ describe("springs and new motions", () => {
     expect(where(b, start + 3)[0]).toBeCloseTo(mid(a)[0], 0);
     const half = Array.from({ length: 40 }, (_, i) => start + i * 0.05).find((t) => where(a, t)[0] > (mid(a)[0] + mid(b)[0]) / 2)!;
     expect(Math.abs(where(a, half)[1] - where(b, half)[1])).toBeGreaterThan(100);
+  });
+
+  it("takes the arrows along when what they point at goes", () => {
+    const act = (a: Partial<Action> & Pick<Action, "id" | "kind">): Action => ({ cue: "x", text: null, items: null, icon: null, at: null, from: null, to: null, target: null, color: null, expr: null, ...a });
+    const actions = [
+      act({ id: "a", kind: "box", text: "A", cue: "one", at: { col: 0, row: 2, w: 3, h: 2 } }),
+      act({ id: "b", kind: "box", text: "B", cue: "two", at: { col: 6, row: 2, w: 3, h: 2 } }),
+      act({ id: "go", kind: "arrow", cue: "three", from: "a", to: "b" }),
+      act({ id: "bye", kind: "fade_out", cue: "nine", target: "b" }),
+    ];
+    const scene = { id: "s", kind: "chapter", title: "T", segments: [{ id: "g", narration: "one two three four five six seven eight nine ten eleven twelve", sig: "", actions }] } as unknown as Scene;
+    const tl = compileTimeline([{ scene }], new Map([["g", { duration: 14, ok: true }]]), { complete: true });
+    const find = (id: string) => tl.scenes[0].elements.find((e) => e.id === id)!;
+    const shown = (id: string, t: number) => frameAt(tl, t).items.find((i) => i.el.id === id)?.motion?.opacity ?? 1;
+    const leaves = find("bye").start + find("bye").dur;
+    expect(shown("go", leaves - 0.2)).toBe(1);
+    expect(shown("b", leaves + 1.2)).toBeLessThan(0.05);
+    expect(shown("go", leaves + 1.2)).toBeLessThan(0.05);
+    expect(shown("a", leaves + 1.2)).toBe(1);
   });
 
   it("tilts to an angle and stays there", () => {

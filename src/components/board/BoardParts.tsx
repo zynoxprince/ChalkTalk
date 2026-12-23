@@ -1547,7 +1547,7 @@ function MotionEffectsView({ el, effects, color, palette }: { el: TimedElement; 
               <rect x={(b.x - out).toFixed(1)} y={(b.y - out).toFixed(1)} width={(b.w + 2 * out).toFixed(1)} height={(b.h + 2 * out).toFixed(1)} rx={(8 + out).toFixed(1)} strokeWidth={width.toFixed(1)} opacity={opacity.toFixed(3)} />
             );
           return (
-            <g key={idx} fill="none" stroke={tint}>
+            <g key={idx} fill="none" stroke={tint} opacity={fx.strength?.toFixed(2)}>
               {ring(8, 14, (palette.dark ? 0.16 : 0.12) + 0.1 * fade)}
               {ring(8 + 24 * easeOutCubic(p), 4.5 * (1 - p * 0.6), 0.62 * fade)}
             </g>
