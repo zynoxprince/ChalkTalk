@@ -1,4 +1,4 @@
-import { agendaSegment, generateHook, openerSegment, streamPlan } from "@/lib/lesson/generate";
+import { agendaSegment, generateHook, OPENER_LINES, openerSegments, streamPlan } from "@/lib/lesson/generate";
 import type { Outline, Segment } from "@/lib/lesson/schema";
 import { AIError } from "@/lib/server/openrouter";
 import { handle, rateLimit, readJson, tooMany } from "@/lib/server/http";
@@ -12,7 +12,8 @@ const HOOK_GRACE_MS = 1600;
 /**
  * Step 1, streamed as NDJSON as soon as each piece is useful:
  *   {"intro": segment}    — intro lines in order: an instant opener built from the
- *                           topic (sent before any model answers), the hook (a
+ *                           topic (two short lines, sent before any model
+ *                           answers), the hook (a
  *                           tiny parallel call, if it's quick), then the agenda
  *   {"outline": …}        — the plan: the client starts chapters 2 and 3 at once
  *   {"voice": …}          — a chapter-1 line's text, as soon as it's written
@@ -66,7 +67,7 @@ export const POST = handle(async (req) => {
       };
       try {
         // The tutor starts talking straight away, whatever the models' speed.
-        send({ intro: openerSegment(topic) });
+        for (const intro of openerSegments(topic)) send({ intro });
         const first = await Promise.race([
           hookP.then((h) => ({ kind: "hook" as const, h })),
           outlineReady.then((o) => ({ kind: "outline" as const, o })),
@@ -85,7 +86,7 @@ export const POST = handle(async (req) => {
           sendHook(late);
           if (!sentHook) console.info("[hook] too slow; starting with the agenda");
         }
-        const agenda: Segment = agendaSegment(outline, sentHook ? 2 : 1);
+        const agenda: Segment = agendaSegment(outline, OPENER_LINES + (sentHook ? 1 : 0));
         send({ intro: agenda });
         send({ introDone: true });
         planSent = true;

@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ArrayItemExtractor } from "@/lib/lesson/stream-json";
 import { PlanStream, SegmentStream } from "@/lib/lesson/segment-stream";
-import { openerLine } from "@/lib/lesson/generate";
+import { openerLines, openerSegments } from "@/lib/lesson/generate";
 import { cleanNarration, repairSegments } from "@/lib/lesson/repair";
 import { compareTranscript } from "@/lib/server/speech";
 import { toPcm } from "@/lib/server/speech";
@@ -311,12 +311,26 @@ describe("streamed plan with chapter 1", () => {
   });
 });
 
-describe("opening line", () => {
-  it("echoes question topics and stays generic for unspeakable ones", () => {
-    expect(openerLine("how do airplanes fly")).toMatch(/How do airplanes fly\?/);
-    expect(openerLine("photosynthesis")).toMatch(/^Photosynthesis/);
-    expect(openerLine("E=mc^2 derivation")).not.toMatch(/mc/);
-    expect(openerLine("how do airplanes fly")).toBe(openerLine("how do airplanes fly"));
+describe("opening lines", () => {
+  it("echo question topics and stay generic for unspeakable ones", () => {
+    expect(openerLines("how do airplanes fly")[1]).toMatch(/^How do airplanes fly\?/);
+    expect(openerLines("photosynthesis")[1]).toMatch(/^Photosynthesis/);
+    expect(openerLines("E=mc^2 derivation").join(" ")).not.toMatch(/mc/);
+    expect(openerLines("how do airplanes fly")).toEqual(openerLines("how do airplanes fly"));
+  });
+
+  it("start with a few words that are the same for everybody, so they can be cached", () => {
+    const topics = ["how do airplanes fly", "why is the sky blue?", "photosynthesis", "black holes", "E=mc^2", "what is money", "the french revolution", "supply & demand", "how does wifi work", "∑ notation", "gravity", "dna", "do fish sleep", "is glass a liquid"];
+    const greetings = new Set(topics.map((t) => openerLines(t)[0]));
+    expect(greetings.size).toBeLessThanOrEqual(4);
+    for (const g of greetings) expect(g.split(" ").length).toBeLessThanOrEqual(5);
+    // The same words have the same signature, and so the same address.
+    vi.stubEnv("SIGNING_SECRET", "for this test");
+    const byWords = new Map<string, Set<string>>();
+    for (const { narration, sig } of topics.map((t) => openerSegments(t)[0])) byWords.set(narration, (byWords.get(narration) ?? new Set()).add(sig));
+    expect([...byWords.values()].every((sigs) => sigs.size === 1)).toBe(true);
+    expect(openerSegments("photosynthesis").map((s) => s.id)).toEqual(["intro-0", "intro-1"]);
+    vi.unstubAllEnvs();
   });
 });
 
