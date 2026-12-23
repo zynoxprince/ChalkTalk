@@ -126,7 +126,7 @@ Motions (no "at"; target = the element that moves; they start at the cue and con
 - wave_ride: target continuously surfs along a gentle sinusoidal wave with buoyant pitch: photons, surfers, sound waves, floating ships.
 - explode_apart: target pinches inward with anticipation then shatters outward into colorful flying shards + camera micro-shake: nuclear fission, supernova, shattered myth, cell lysis.
 - flip_card: smooth 3D horizontal flip reveal with mid-air gleam: revealing the hidden answer, side-by-side transformation, bit flip.
-- drop: target falls in from above, lands and bounces to rest: gravity, something put in its place.
+- drop: target falls, lands on whatever is below it (or on another element: to) and bounces to rest: gravity, something put in its place.
 - swap: target and another element (to) trade places, passing each other: an exchange, a substitution, a step of sorting.
 - tilt: target leans over and stays leaning (expr = degrees, e.g. "23"): the Earth's axis, a tipping scale, a falling domino.
 - pulse_glow: continuous radiant highlight halo & gentle breathing pulse around target: active catalyst, key focal concept, energized atom.

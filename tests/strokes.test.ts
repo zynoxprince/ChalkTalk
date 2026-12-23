@@ -194,6 +194,30 @@ describe("springs and new motions", () => {
     expect(offset("drop", 0.01, { toBox: table }, true)[1]).toBeCloseTo(396, 0);
   });
 
+  it("lands on what's below, even if that's drawn later, and never on top of it", () => {
+    const act = (over: Partial<Action>): Action => ({ id: "x", kind: "box", cue: "", text: null, items: null, icon: null, at: null, from: null, to: null, target: null, color: null, expr: null, ...over });
+    const rest = (boxRow: number | null) => {
+      const { elements, warnings } = layoutScene([
+        act({ id: "apple", kind: "icon", icon: "apple", at: { col: 4, row: 0, w: 2, h: 2 } }),
+        act({ id: "fall", kind: "drop", target: "apple" }),
+        ...(boxRow === null ? [] : [act({ id: "table", text: "Table", at: { col: 3, row: boxRow, w: 4, h: 1 } })]),
+      ]);
+      expect(warnings).toEqual([]);
+      const by = (id: string) => elements.find((e) => e.id === id)!;
+      const spec = by("fall").motion!;
+      const at = (t: number) => by("apple").bbox.y + by("apple").bbox.h + (motionTransform([{ ...spec, start: 0 }], by("apple").bbox, t)?.offset?.[1] ?? 0);
+      return { at, start: at(0.0001), end: at(6), table: boxRow === null ? null : by("table").bbox.y };
+    };
+    const far = rest(4);
+    expect(far.end).toBeLessThan(far.table!);
+    expect(far.end).toBeGreaterThan(far.table! - 12);
+    expect(rest(null).end).toBeGreaterThan(860); // nothing there: the bottom of the board
+    // Already standing on it: it's tossed up, and comes back down to where it was.
+    const near = rest(2);
+    expect(near.at(0.3)).toBeLessThan(near.start - 100);
+    expect(near.end).toBeCloseTo(near.start, 0);
+  });
+
   it("swaps two elements, passing on opposite sides", () => {
     const scene: Scene = {
       id: "s",
