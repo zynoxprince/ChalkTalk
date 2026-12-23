@@ -6,6 +6,7 @@ import type { Timeline } from "@/lib/board/timeline";
 import type { LessonPlayer } from "@/lib/player/player";
 import { usePlayhead } from "@/lib/player/usePlayback";
 import { Board, type BoardProps } from "./Board";
+import { preloadSims } from "./sims";
 
 /** A learner trying out the simulations on a paused board. */
 export interface ExploreMode {
@@ -54,6 +55,8 @@ export function LiveBoard({ player, frozenAt = null, answer, explore, ...board }
   const time = usePlayhead(player, (t) => frozenAt ?? t);
   const answerTime = usePlayhead(answer?.player ?? null, same);
   const answerTimeline = answer?.timeline;
+  useEffect(() => preloadSims(board.timeline?.scenes ?? []), [board.timeline]);
+  useEffect(() => preloadSims(answerTimeline?.scenes ?? []), [answerTimeline]);
   const overlay = useMemo(() => (answerTimeline ? { timeline: answerTimeline, time: answerTime } : null), [answerTimeline, answerTime]);
   const seconds = useExploreClock(explore);
   const overrides = explore?.overrides;

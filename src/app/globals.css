@@ -150,6 +150,10 @@ a {
   to { stroke-dashoffset: 0; }
 }
 
+html[data-opening] .landing {
+  visibility: hidden;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-float,
   .animate-tap-feedback,

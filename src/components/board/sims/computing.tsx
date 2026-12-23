@@ -1,7 +1,7 @@
 "use client";
 
-import { clamp01, smooth, springOut } from "@/lib/board/anim";
-import { Arrow, Label, lerp, line, mix, n, remember, Spark, type Pt, type Sim } from "./kit";
+import { clamp01, smooth } from "@/lib/board/anim";
+import { Arrow, Label, lerp, line, mix, n, type Pt, type Sim } from "./kit";
 
 /* ------------------------------------------------------------------ */
 
@@ -224,183 +224,96 @@ export const internetPackets: Sim = (s) => {
 
 /* ------------------------------------------------------------------ */
 
-const MAP = [
-  "................",
-  ".....#......#...",
-  ".....#......#...",
-  "..S..#..##..#...",
-  ".....#...#..#.G.",
-  "...###...#..#...",
-  ".........#......",
-  ".........#......",
-];
-const [COLS, ROWS] = [MAP[0].length, MAP.length];
+const SMALL = new Set("a an the on in at to of and or but so is was are were be been it its he she they them his her this that because as for with by from".split(" "));
+const STANDS_FOR = new Set("it its he she they them him her this that".split(" "));
+const BEFORE_NOUN = new Set("a an the my your his her its our their".split(" "));
 
-/** A breadth-first search: how many steps each square is from the start, in the order they're reached. */
-const search = remember((start: number, goal: number) => {
-  const reached = new Map<number, number>([[start, 0]]);
-  const came = new Map<number, number>();
-  const queue = [start];
-  for (let i = 0; i < queue.length && queue[i] !== goal; i++) {
-    const [x, y] = [queue[i] % COLS, Math.floor(queue[i] / COLS)];
-    for (const [nx, ny] of [[x + 1, y], [x, y + 1], [x, y - 1], [x - 1, y]]) {
-      const id = ny * COLS + nx;
-      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || MAP[ny][nx] === "#" || reached.has(id)) continue;
-      reached.set(id, reached.get(queue[i])! + 1);
-      came.set(id, queue[i]);
-      queue.push(id);
-    }
-  }
-  const route = [goal];
-  while (route[0] !== start) route.unshift(came.get(route[0])!);
-  return { reached, order: queue.slice(0, queue.indexOf(goal) + 1), route };
-});
-
-/** The search spreads out evenly like water, so the first time it touches the goal it has found the shortest way. */
-export const pathfinding: Sim = (s) => {
-  const { W, H, c, t } = s;
-  const find = (ch: string) => MAP.findIndex((r) => r.includes(ch)) * COLS + MAP.find((r) => r.includes(ch))!.indexOf(ch);
-  const [start, goal] = [find("S"), find("G")];
-  const { reached, order, route } = search(start, goal);
-  const far = reached.get(goal)!;
-  const [spread, trace, rest] = [far * 0.26, route.length * 0.075, 2.6];
-  const total = 0.6 + spread + trace + rest;
-  const time = s.scrub !== null ? s.scrub * (total - rest + 0.4) : s.still ? 0.6 + spread + trace : t % total;
-  const wave = ((time - 0.6) / spread) * far;
-  const walked = clamp01((time - 0.6 - spread) / trace) * (route.length - 1);
-  const size = Math.min((W - 60) / COLS, (H - 104) / ROWS);
-  const [x0, y0] = [(W - size * COLS) / 2, 66];
-  const centre = (id: number): Pt => [x0 + ((id % COLS) + 0.5) * size, y0 + (Math.floor(id / COLS) + 0.5) * size];
-  const looked = order.filter((id) => reached.get(id)! <= wave).length;
-  const found = wave >= far;
-  const path: Pt[] = route.slice(0, Math.floor(walked) + 1).map(centre);
-  if (walked % 1 > 0) {
-    const [a, b] = [centre(route[Math.floor(walked)]), centre(route[Math.ceil(walked)])];
-    path.push([lerp(a[0], b[0], walked % 1), lerp(a[1], b[1], walked % 1)]);
-  }
-  return (
-    <>
-      {Array.from({ length: COLS * ROWS }, (_, id) => {
-        const [x, y] = centre(id);
-        const wall = MAP[Math.floor(id / COLS)][id % COLS] === "#";
-        const d = reached.get(id);
-        const age = d === undefined ? -1 : wave - d;
-        const lit = !wall && age >= 0 && (d! <= far || id === goal);
-        const pop = lit ? springOut(clamp01(age / 2.2)) : 1;
-        const half = (size / 2 - 2) * pop;
-        return (
-          <g key={id}>
-            {!wall && <rect x={n(x - size / 2 + 2)} y={n(y - size / 2 + 2)} width={n(size - 4)} height={n(size - 4)} rx={6} fill={c.ink} opacity={0.06} />}
-            {(wall || lit) && <rect x={n(x - half)} y={n(y - half)} width={n(half * 2)} height={n(half * 2)} rx={6} fill={wall ? c.ink : mix(c.blue, c.purple, d! / far)} opacity={wall ? 0.72 : age < 1.4 ? 0.85 : found ? 0.24 : 0.4} />}
-          </g>
-        );
-      })}
-      {path.length > 1 && walked > 0 && <path d={line(path)} fill="none" stroke={c.orange} strokeWidth={size * 0.24} strokeLinecap="round" strokeLinejoin="round" />}
-      {[start, goal].map((id, i) => {
-        const [x, y] = centre(id);
-        return (
-          <g key={id} transform={`translate(${n(x)} ${n(y)})`}>
-            <circle r={n(size * 0.4 + (i && found ? 3 * Math.sin(t * 6) : 0))} fill={i ? c.red : c.green} stroke="#fff" strokeWidth={3} />
-            {i ? <path d="M-5 9V-9L8 -4L-5 1" fill="none" stroke="#fff" strokeWidth={3.4} strokeLinejoin="round" strokeLinecap="round" /> : <circle r={5.5} fill="#fff" />}
-          </g>
-        );
-      })}
-      <Label x={x0} y={44} size={29} color={found ? c.orange : c.blue}>
-        {time < 0.6 ? "From the green dot to the flag" : found ? `Shortest way: ${far} steps` : "Look one step further in every direction…"}
-      </Label>
-      <Label x={x0 + size * COLS} y={44} size={26} color={c.ink} anchor="end" opacity={0.75}>
-        {Math.max(0, looked)} squares checked
-      </Label>
-      <Label x={W / 2} y={H - 14} size={23} color={c.ink} anchor="middle" opacity={0.7}>
-        {found ? "the first path to arrive has to be the shortest" : "walls send the search round the outside"}
-      </Label>
-    </>
-  );
-};
-
-/* ------------------------------------------------------------------ */
-
-interface Move {
-  /** Row (0 at the top) and position from the left, in card widths. */
-  row: number;
-  x: number;
+/** Roughly how much each earlier word matters to word i, adding up to 1. A pronoun looks for the thing it stands for. */
+function attentionOf(words: string[], i: number): number[] {
+  const plain = words.map((w) => w.toLowerCase().replace(/[^a-z0-9']/g, ""));
+  const noun = (j: number) => !SMALL.has(plain[j]) && (j === 0 || BEFORE_NOUN.has(plain[j - 1]));
+  const nouns = plain.map((_, j) => j).filter((j) => j < i && noun(j));
+  const meant = nouns.length ? nouns[STANDS_FOR.has(plain[i]) ? 0 : nouns.length - 1] : plain.findIndex((w, j) => j < i && !SMALL.has(w));
+  const score = words.map((_, j) => (j > i ? 0 : 0.35 + (j === i ? 0.7 : 0.5 / (i - j)) + (SMALL.has(plain[j]) ? 0 : 0.7) + (j === meant ? (STANDS_FOR.has(plain[i]) ? 4.6 : SMALL.has(plain[i]) ? 0.8 : 2.6) : 0)));
+  const sum = score.reduce((a, b) => a + b, 0);
+  return score.map((v) => v / sum);
 }
-/** Each card's place after every stage: halves split until each stands alone, then come back in order. */
-const sortPlan = remember((...values: string[]) => {
-  const numeric = values.every((v) => v.trim() !== "" && Number.isFinite(Number(v)));
-  const before = (a: number, b: number) => (numeric ? Number(values[a]) - Number(values[b]) : values[a].localeCompare(values[b])) || a - b;
-  let groups: number[][] = [values.map((_, i) => i)];
-  const split: number[][][] = [groups];
-  while (groups.some((g) => g.length > 1)) {
-    groups = groups.flatMap((g) => (g.length > 1 ? [g.slice(0, Math.ceil(g.length / 2)), g.slice(Math.ceil(g.length / 2))] : [g]));
-    split.push(groups);
-  }
-  // Merging undoes the splits, one level at a time.
-  const merged = split.slice(0, -1).reverse().map((level) => level.map((g) => [...g].sort(before)));
-  const stages = [...split, ...merged];
-  const places = stages.map((level, k) => {
-    const row = k < split.length ? k : 2 * (split.length - 1) - k;
-    const gap = 0.5;
-    const width = values.length + (level.length - 1) * gap;
-    const at = new Map<number, Move & { turn: number }>();
-    let x = -width / 2;
-    for (const g of level) {
-      g.forEach((id, turn) => at.set(id, { row, x: x + turn + 0.5, turn }));
-      x += g.length + gap;
-    }
-    return at;
-  });
-  return { places, stages, splits: split.length - 1, order: values.map((_, i) => i).sort(before) };
-});
 
-/** A single number is always in order, and two ordered piles are easy to combine: just keep taking the smaller front card. */
-export const mergeSort: Sim = (s) => {
+/** A language model reads each word by looking back at the ones before it, and at some much more than others. */
+export const attention: Sim = (s) => {
   const { W, H, c, t } = s;
-  const values = s.items.length > 1 ? s.items : ["38", "27", "43", "3", "9", "82", "10", "51"];
-  const { places, stages, splits, order } = sortPlan(...values);
-  const [splitting, merging] = [0.95, 1.9];
-  const starts = places.map((_, k) => (k <= splits ? 0.5 + (k - 1) * splitting : 0.5 + splits * splitting + (k - 1 - splits) * merging));
-  const end = starts[starts.length - 1] + merging;
-  const time = s.scrub !== null ? s.scrub * end : s.still ? end : t % (end + 2.4);
-  const stage = starts.filter((at, k) => k > 0 && time >= at).length;
-  const size = Math.min(76, (W - 60) / (values.length + (values.length - 1) * 0.5 + 0.2));
-  const [top, rowH] = [104, Math.min(100, 250 / splits)];
-  const rank = new Map(order.map((id, i) => [id, i]));
+  const words = s.items.length >= 3 ? s.items : ["The", "cat", "slept", "because", "it", "was", "tired"];
+  // Start with the word that has something to look up.
+  const star = Math.max(2, words.findIndex((w, i) => i > 1 && STANDS_FOR.has(w.toLowerCase())));
+  const turns = words.map((_, i) => i).filter((i) => i > 1);
+  const each = 3.1;
+  const k = s.still ? 0 : Math.floor(t / each);
+  const i = turns[(turns.indexOf(star) + k) % turns.length];
+  const u = s.still ? 0.6 : (t / each) % 1;
+  const weights = attentionOf(words, i);
+  const show = smooth(u / 0.24) * (1 - smooth((u - 0.93) / 0.07));
+  // Words take the room they need.
+  const size = Math.min(32, (W - 60) / (words.join("").length * 0.5 + words.length * 1.25));
+  const wide = words.map((w) => w.length * size * 0.5 + size * 1.05);
+  const gap = Math.min(18, (W - 50 - wide.reduce((a, b) => a + b, 0)) / Math.max(1, words.length - 1));
+  let left = (W - wide.reduce((a, b) => a + b, 0) - gap * (words.length - 1)) / 2;
+  const X = wide.map((w) => {
+    const x = left + w / 2;
+    left += w + gap;
+    return x;
+  });
+  const y = 282;
+  const most = weights.reduce((best, w, j) => (j !== i && w > weights[best === i ? j : best] ? j : best), i === 0 ? 0 : i - 1);
   return (
     <>
-      {/* where the cards have been */}
-      {places.slice(0, Math.min(stage, splits + 1)).map((level) =>
-        [...level.values()].map((m) => <rect key={`${m.row} ${m.x}`} x={n(W / 2 + (m.x - 0.44) * size)} y={n(top + m.row * rowH - size * 0.44)} width={n(size * 0.88)} height={n(size * 0.88)} rx={10} fill="none" stroke={c.ink} strokeWidth={2} strokeDasharray="4 7" opacity={0.24} />),
-      )}
-      {values.map((v, id) => {
-        // Where it was after the last stage, and where this one takes it.
-        const from = places[Math.max(0, stage - 1)].get(id)!;
-        const to = places[stage].get(id)!;
-        const back = stage > splits;
-        // Going back up, cards are taken one at a time: always the smaller of the two in front.
-        const group = stages[stage].find((g) => g.includes(id))!.length;
-        const wait = back ? (to.turn / group) * (merging - 0.75) : 0;
-        const u = stage === 0 ? 1 : smooth((time - starts[stage] - wait) / (back ? 0.6 : 0.7));
-        const x = W / 2 + lerp(from.x, to.x, u) * size;
-        const y = top + lerp(from.row, to.row, u) * rowH;
-        const moving = u > 0 && u < 1;
-        const tone = mix(c.blue, c.orange, rank.get(id)! / Math.max(1, values.length - 1));
-        const settled = stage === places.length - 1 && u >= 1;
+      {weights.map((w, j) => {
+        if (j >= i) return null;
+        const high = 46 + Math.min(150, Math.abs(X[i] - X[j]) * 0.42);
+        const from: Pt = [X[i], y - 34];
+        const to: Pt = [X[j], y - 34];
+        const top = y - 34 - high * 1.3;
+        const d = `M${n(from[0])} ${from[1]}C${n(from[0])} ${n(top)} ${n(to[0])} ${n(top)} ${n(to[0])} ${to[1]}`;
+        const strong = j === most;
+        const bez = (q: number): Pt => {
+          const [a, b, e, f] = [(1 - q) ** 3, 3 * (1 - q) ** 2 * q, 3 * (1 - q) * q * q, q ** 3];
+          return [(a + b) * to[0] + (e + f) * from[0], (a + f) * to[1] + (b + e) * top];
+        };
+        const p = bez((t * 0.7 + j * 0.31) % 1);
         return (
-          <g key={id} transform={`translate(${n(x)} ${n(y)}) scale(${moving && back ? 1.08 : 1})`}>
-            <rect x={n(-size * 0.44)} y={n(-size * 0.44)} width={n(size * 0.88)} height={n(size * 0.88)} rx={10} fill={c.bg} />
-            <rect x={n(-size * 0.44)} y={n(-size * 0.44)} width={n(size * 0.88)} height={n(size * 0.88)} rx={10} fill={tone} fillOpacity={moving ? 0.5 : 0.28} stroke={settled ? c.green : tone} strokeWidth={3.4} />
-            <Label x={0} y={size * 0.15} size={Math.min(34, (size * 1.5) / Math.max(2, v.length) + 4)} color={c.ink} anchor="middle">
-              {v}
-            </Label>
+          <g key={`${i} ${j}`} fill="none" strokeLinecap="round">
+            <path d={d} stroke={strong ? c.accent : c.blue} strokeWidth={n(2 + w * 24)} opacity={strong ? 0.85 : 0.4} pathLength={1} strokeDasharray="1 1" strokeDashoffset={Math.round((1 - show) * 1000) / 1000} />
+            {show > 0.95 && w > 0.06 && <circle cx={n(p[0])} cy={n(p[1])} r={n(4 + w * 7)} fill="#fff" stroke={strong ? c.accent : c.blue} strokeWidth={3} />}
           </g>
         );
       })}
-      <Label x={W / 2} y={46} size={31} color={stage > splits ? c.green : c.accent} anchor="middle">
-        {time >= end - 0.2 ? "Sorted!" : stage > splits ? "Merge: keep taking the smaller front card" : stage === 0 ? "A pile of cards to sort" : "Split in half, and in half again"}
+      {words.map((w, j) => {
+        const asking = j === i;
+        const color = asking ? c.orange : j === most ? c.accent : c.blue;
+        const near = asking ? show : j < i ? show * Math.min(1, weights[j] * 2.6) : 0;
+        const bar = j <= i ? weights[j] * 118 * show : 0;
+        return (
+          <g key={j}>
+            <rect x={n(X[j] - wide[j] / 2)} y={y - 30} width={n(wide[j])} height={60} rx={14} fill={c.bg} />
+            <rect x={n(X[j] - wide[j] / 2)} y={y - 30} width={n(wide[j])} height={60} rx={14} fill={color} fillOpacity={n(0.08 + near * 0.34)} stroke={color} strokeWidth={asking ? 5 : 3} opacity={j > i ? 0.35 : 1} />
+            <Label x={X[j]} y={y + size * 0.32} size={size} color={c.ink} anchor="middle" opacity={j > i ? 0.4 : 1}>
+              {w}
+            </Label>
+            {j <= i && !asking && (
+              <>
+                <rect x={n(X[j] - 13)} y={y + 40} width={26} height={n(Math.max(2, bar))} rx={5} fill={color} opacity={0.75} />
+                <Label x={X[j]} y={y + 64 + bar} size={23} color={color} anchor="middle" opacity={show}>
+                  {Math.round(weights[j] * 100)}%
+                </Label>
+              </>
+            )}
+          </g>
+        );
+      })}
+      <Label x={W / 2} y={46} size={30} color={c.ink} anchor="middle">
+        <tspan fill={c.orange}>“{words[i]}”</tspan> looks back, mostly at <tspan fill={c.accent}>“{words[most]}”</tspan>
       </Label>
-      <Label x={W / 2} y={H - 20} size={24} color={c.ink} anchor="middle" opacity={0.75}>
-        {stage > splits ? "two piles that are in order are easy to combine" : stage === splits ? "a card on its own is always in order" : "small piles are easier than big ones"}
+      <Label x={W / 2} y={H - 20} size={25} color={c.ink} anchor="middle" opacity={0.75}>
+        {STANDS_FOR.has(words[i].toLowerCase()) ? `that’s how it knows what “${words[i]}” means` : "each word takes its meaning from the words before it"}
       </Label>
     </>
   );
@@ -408,125 +321,310 @@ export const mergeSort: Sim = (s) => {
 
 /* ------------------------------------------------------------------ */
 
-const BOXES = 7;
-/** The sum of the letters' codes, divided by the number of boxes: what's left over is the box. */
-const hashOf = (key: string) => [...key].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % BOXES;
+const NOISE = "x7#Qp!9&zK%4@vR2";
+const PLAIN = "HELLO";
 
-/** No searching: the key itself tells you which box to open. */
-export const hashTable: Sim = (s) => {
+/** Anyone may have Ben's open padlock. Once it's shut, only Ben's own key opens it, so whoever carries it can't read it. */
+export const encryption: Sim = (s) => {
   const { W, H, c, t } = s;
-  const keys = (s.items.length ? s.items : ["Ada", "Ben", "Cleo", "Dan", "Eve", "Finn"]).slice(0, 6);
-  const each = 1.35;
-  const filled = keys.length * each + 0.6;
-  const total = filled + 4;
-  const time = s.scrub !== null ? s.scrub * total : s.still ? filled + 2.6 : t % (total + 0.8);
-  const machine: Pt = [W * 0.42, H * 0.47];
-  const wanted = keys[Math.min(keys.length - 1, 2)];
-  const looking = time > filled + 0.4;
-  const active = looking ? wanted : keys[Math.min(keys.length - 1, Math.max(0, Math.floor((time - 0.3) / each)))];
-  const [bx, by, bh] = [W * 0.66, 34, (H - 68) / BOXES];
-  const bw = W - bx - 26;
-  const box = (k: number): Pt => [bx, by + k * bh];
-  // How far along the current key is: to the machine, through it, to its box.
-  const u = looking ? clamp01((time - filled - 0.6) / 2) : clamp01((time - 0.3 - keys.indexOf(active) * each) / each);
-  const inside = u > 0.34 && u < 0.62;
-  const code = hashOf(active);
-  const card = (x: number, y: number, text: string, color: string, k = 1) => (
-    <g transform={`translate(${n(x)} ${n(y)}) scale(${Math.round(k * 100) / 100})`}>
-      <rect x={-44} y={-19} width={88} height={38} rx={10} fill={c.bg} />
-      <rect x={-44} y={-19} width={88} height={38} rx={10} fill={color} fillOpacity={0.24} stroke={color} strokeWidth={3} />
-      <Label x={0} y={9} size={Math.min(27, 150 / Math.max(3, text.length))} color={c.ink} anchor="middle">
-        {text}
+  const loop = 11;
+  const time = s.scrub !== null ? s.scrub * 9.5 : s.still ? 5.6 : t % loop;
+  const [ann, ben, y] = [W * 0.11, W * 0.89, 196];
+  const u = (from: number, long: number) => smooth((time - from) / long);
+  const lockX = lerp(ben - 74, W * 0.27, u(0.5, 1.7));
+  const boxX = lerp(W * 0.27, W * 0.7, u(3.5, 2.8));
+  const shut = u(2.5, 0.35);
+  const opened = u(7.1, 0.4);
+  const scrambled = clamp01((time - 2.7) / 0.7) - clamp01((time - 7.3) / 0.7);
+  const text = [...PLAIN].map((ch, i) => (scrambled * PLAIN.length > i + 0.5 ? NOISE[(i * 5 + (scrambled < 1 ? Math.floor(t * 14) : 0)) % NOISE.length] : ch)).join("");
+  const travelling = time > 3.5 && time < 6.3;
+  const spying = clamp01(1 - Math.abs(boxX - W / 2) / (W * 0.13)) * (time > 3.4 && time < 6.6 ? 1 : 0);
+  const person = (x: number, name: string, color: string, happy: boolean) => (
+    <g transform={`translate(${n(x)} ${y})`}>
+      <circle cy={-46} r={31} fill="#fbbf8f" stroke={c.ink} strokeWidth={3.4} />
+      <circle cx={-10} cy={-49} r={3.4} fill="#1f2937" />
+      <circle cx={11} cy={-49} r={3.4} fill="#1f2937" />
+      <path d={happy ? "M-11 -36Q1 -22 12 -36" : "M-8 -33H9"} stroke="#1f2937" strokeWidth={3.4} fill="none" strokeLinecap="round" />
+      <path d="M-46 84V30Q-46 -10 0 -10Q46 -10 46 30V84Z" fill={color} stroke={c.ink} strokeWidth={3.4} strokeLinejoin="round" />
+      <Label x={0} y={52} size={30} color="#fff" anchor="middle">
+        {name}
       </Label>
     </g>
   );
-  const seat = (i: number): Pt => {
-    const k = hashOf(keys[i]);
-    const nth = keys.slice(0, i).filter((o) => hashOf(o) === k).length;
-    return [bx + 92 + nth * 94, box(k)[1] + bh / 2];
-  };
-  const travel = (from: Pt, to: Pt): { x: number; y: number; k: number } => {
-    if (u < 0.34) {
-      const k = smooth(u / 0.34);
-      return { x: lerp(from[0], machine[0] - 40, k), y: lerp(from[1], machine[1], k), k: 1 - 0.4 * smooth((k - 0.7) / 0.3) };
-    }
-    const k = smooth((u - 0.62) / 0.38);
-    return { x: lerp(machine[0] + 40, to[0], k), y: lerp(machine[1], to[1], k), k: 0.6 + 0.4 * smooth(k / 0.4) };
-  };
-  const turn = t * (inside ? 260 : 24);
-  const gear = (x: number, y: number, r: number, dir: number) => (
-    <g transform={`translate(${x} ${y}) rotate(${n(turn * dir)})`} fill={c.accent}>
-      {Array.from({ length: 8 }, (_, i) => (
-        <rect key={i} x={-4} y={-r - 6} width={8} height={12} rx={2} transform={`rotate(${i * 45})`} />
-      ))}
-      <circle r={r} />
-      <circle r={r * 0.42} fill={c.bg} />
+  const padlock = (x: number, py: number, closed: number, k = 1) => (
+    <g transform={`translate(${n(x)} ${n(py)}) scale(${k})`}>
+      <path d="M-14 -4V-20A14 14 0 0 1 14 -20V-4" fill="none" stroke={s.dark ? "#cbd5e1" : "#64748b"} strokeWidth={7} strokeLinecap="round" transform={`translate(0 ${n(-11 * (1 - closed))}) rotate(${n(-24 * (1 - closed))} -14 -4)`} />
+      <rect x={-23} y={-7} width={46} height={37} rx={8} fill="#f59e0b" stroke={c.ink} strokeWidth={3} />
+      <circle cy={8} r={5} fill="#1f2937" />
+      <path d="M0 8V18" stroke="#1f2937" strokeWidth={5} strokeLinecap="round" />
     </g>
   );
+  const keyX = lerp(ben - 62, W * 0.7 + 2, u(6.3, 0.6));
+  const says =
+    time < 2.3 ? ["Ben hands out open padlocks. Anyone may have one.", c.orange] : time < 3.5 ? ["Ann locks her message with it", c.orange] : time < 6.3 ? ["On the way, it’s nonsense to everyone", c.red] : time < 7.6 ? ["Only Ben has the key", c.green] : ["Hello, Ben!", c.green];
   return (
     <>
-      <Label x={W * 0.115} y={48} size={27} color={c.ink} anchor="middle" opacity={0.8}>
-        names
+      <path d={`M${n(ann + 56)} ${y + 20}H${n(ben - 56)}`} stroke={c.ink} strokeWidth={4} strokeDasharray="3 13" strokeLinecap="round" opacity={0.4} />
+      {person(ann, "Ann", c.blue, true)}
+      {person(ben, "Ben", c.green, time > 7.6)}
+      {/* someone listening in */}
+      <g transform={`translate(${W / 2} ${n(y + 150 - spying * 10)})`}>
+        <path d="M-52 70Q-52 14 0 14Q52 14 52 70Z" fill={s.dark ? "#475569" : "#334155"} stroke={c.ink} strokeWidth={3.4} />
+        <circle cy={-6} r={27} fill="#fbbf8f" stroke={c.ink} strokeWidth={3.4} />
+        <path d="M-42 -20H42M-26 -22Q-24 -48 0 -46Q24 -48 26 -22Z" fill={s.dark ? "#1e293b" : "#1f2937"} stroke={c.ink} strokeWidth={4} strokeLinejoin="round" strokeLinecap="round" />
+        <rect x={-22} y={-14} width={19} height={12} rx={5} fill="#1f2937" />
+        <rect x={3} y={-14} width={19} height={12} rx={5} fill="#1f2937" />
+        <path d={spying > 0.3 ? "M-7 9Q1 2 9 9" : "M-7 7H8"} stroke="#1f2937" strokeWidth={3} fill="none" strokeLinecap="round" />
+        {spying > 0.05 &&
+          [-1, 0, 1].map((k) => (
+            <Label key={k} x={k * 44} y={-62 + Math.abs(k) * 12} size={34} color={c.red} anchor="middle" opacity={n(spying)}>
+              ?
+            </Label>
+          ))}
+      </g>
+      {/* the message */}
+      {time > 1.2 && (
+        <g transform={`translate(${n(time < 2.2 ? lerp(ann + 40, W * 0.27, u(1.2, 0.9)) : boxX)} ${n(y + 20 + (travelling ? Math.sin(t * 5) * 3 : 0))}) scale(${Math.round(u(1.2, 0.5) * 100) / 100})`}>
+          <rect x={-66} y={-37} width={132} height={74} rx={12} fill={c.bg} />
+          <rect x={-66} y={-37} width={132} height={74} rx={12} fill={mix(c.blue, c.red, clamp01(scrambled))} fillOpacity={0.2} stroke={mix(c.blue, c.red, clamp01(scrambled))} strokeWidth={4} />
+          <Label x={0} y={12} size={35} color={c.ink} anchor="middle">
+            {text}
+          </Label>
+        </g>
+      )}
+      {time < 7.9 && padlock(time < 2.3 ? lockX : boxX, y - 26 + (time < 2.3 ? -26 * (1 - u(1.9, 0.4)) : 0), shut * (1 - opened), 1)}
+      {/* the only key */}
+      {time < 8.2 && (
+        <g transform={`translate(${n(keyX)} ${n(lerp(y + 118, y - 12, u(6.3, 0.6)))}) rotate(${n(u(6.95, 0.3) * 80)})`} opacity={n(1 - u(7.7, 0.4))}>
+          <path d="M0 0H-36M-36 0V10M-26 0V8" stroke={c.green} strokeWidth={7} strokeLinecap="round" fill="none" transform="translate(6 0)" />
+          <circle cx={17} r={12} fill={c.bg} stroke={c.green} strokeWidth={7} />
+        </g>
+      )}
+      <Label x={W / 2} y={52} size={31} color={says[1]} anchor="middle">
+        {says[0]}
       </Label>
-      {/* the boxes */}
-      {Array.from({ length: BOXES }, (_, k) => {
-        const [x, y] = box(k);
-        const open = k === code && u > 0.6 && time > 0.3;
+      <Label x={ben} y={y + 150} size={23} color={c.green} anchor="middle" opacity={n(1 - u(6.3, 0.3))}>
+        his own key
+      </Label>
+      <Label x={W / 2} y={H - 12} size={24} color={c.ink} anchor="middle" opacity={0.75}>
+        your browser does this for every page with a lock
+      </Label>
+    </>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+
+/** A small real hash (FNV-1a): change one character and the whole result changes. */
+function fingerprint(text: string): string {
+  let h = 0x811c9dc5;
+  for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b) >>> 0;
+  return (h ^ (h >>> 13)).toString(16).padStart(8, "0").slice(-4);
+}
+const DEALS = ["Ann → Bo", "Bo → Cy", "Cy → Di", "Di → Ann"];
+const SUMS = [20, 50, 15, 40];
+
+/** Each block carries the fingerprint of the one before. Touch an old one and every link after it shows. */
+export const blockchain: Sim = (s) => {
+  const { W, H, c, t } = s;
+  const loop = 11;
+  const time = s.still ? 8 : t % loop;
+  const typing = s.scrub !== null ? s.scrub : clamp01((time - 4) / 1.2);
+  const sum = s.scrub !== null ? SUMS[1] + Math.round(s.scrub * 90) * 10 : typing <= 0 ? SUMS[1] : typing < 0.5 ? 5 : typing < 0.75 ? 95 : 950;
+  const forged = sum !== SUMS[1];
+  const original: string[] = [];
+  SUMS.forEach((v, i) => original.push(fingerprint(`${i}|${DEALS[i]}|${v}|${original[i - 1] ?? "0000"}`)));
+  // What the blocks say now: the later ones still carry the old fingerprint.
+  const hashes = SUMS.map((v, i) => fingerprint(`${i}|${DEALS[i]}|${i === 1 ? sum : v}|${original[i - 1] ?? "0000"}`));
+  const spread = s.scrub !== null ? (forged ? 3 : 0) : clamp01((time - 5.3) / 1.6) * 3; // how far the alarm has got
+  const gap = 34;
+  const w = (W - 44 - gap * 3) / 4;
+  const [y, h] = [104, 226];
+  const X = (i: number) => 22 + i * (w + gap);
+  const arrive = (i: number) => (s.scrub !== null || s.still ? 1 : smooth((time - 0.1 - i * 0.55) / 0.5));
+  return (
+    <>
+      {[0, 1, 2].map((i) => {
+        const show = arrive(i + 1);
+        const broken = i === 1 && forged && spread > 0.2;
+        const weak = i > 1 && forged && spread > 1.6;
+        const [a, b] = [X(i) + w, X(i + 1)];
+        const color = broken || weak ? c.red : c.green;
         return (
-          <g key={k}>
-            <rect x={n(x)} y={n(y + 4)} width={n(bw)} height={n(bh - 8)} rx={11} fill={open ? c.accent : c.ink} fillOpacity={open ? 0.2 : 0.05} stroke={open ? c.accent : c.ink} strokeOpacity={open ? 1 : 0.35} strokeWidth={open ? 4 : 2.4} />
-            <Label x={x + 24} y={y + bh / 2 + 10} size={30} color={open ? c.accent : c.ink} anchor="middle">
-              {k}
+          <g key={i} opacity={n(show)} stroke={color} strokeWidth={7} strokeLinecap="round" fill="none">
+            {broken ? (
+              <>
+                <path d={`M${n(a + 1)} ${y + 150}l11 -8M${n(b - 1)} ${y + 150}l-11 8`} />
+                <path d={`M${n((a + b) / 2 - 6)} ${y + 118}l-4 -11M${n((a + b) / 2 + 5)} ${y + 118}l4 -11`} strokeWidth={4} />
+              </>
+            ) : (
+              <path d={`M${n(a + 1)} ${y + 150}H${n(b - 1)}`} strokeDasharray={weak ? "3 12" : undefined} />
+            )}
+          </g>
+        );
+      })}
+      {SUMS.map((v, i) => {
+        const show = arrive(i);
+        const bad = forged && (i === 1 || (i > 1 && spread > (i - 1.5) * 1.5));
+        const color = bad ? c.red : c.green;
+        const shake = i === 1 && s.scrub === null && !s.still && typing > 0 && typing < 1 ? Math.sin(t * 40) * 2.5 : 0;
+        const wrongPrev = i === 2 && forged && spread > 0.2;
+        return (
+          <g key={i} transform={`translate(${n(X(i) + shake)} ${n(y + (1 - show) * 30)})`} opacity={n(show)}>
+            <rect width={n(w)} height={h} rx={16} fill={c.bg} />
+            <rect width={n(w)} height={h} rx={16} fill={color} fillOpacity={0.12} stroke={color} strokeWidth={4} />
+            <Label x={w / 2} y={34} size={26} color={color} anchor="middle">
+              block {i + 1}
+            </Label>
+            <path d={`M14 48H${n(w - 14)}`} stroke={color} strokeWidth={2} opacity={0.5} />
+            <Label x={w / 2} y={80} size={25} color={c.ink} anchor="middle">
+              {DEALS[i]}
+            </Label>
+            <Label x={w / 2} y={116} size={34} color={i === 1 && forged ? c.red : c.ink} anchor="middle">
+              ${i === 1 ? sum : v}
+            </Label>
+            <Label x={14} y={158} size={22} color={c.ink} opacity={0.7}>
+              before
+            </Label>
+            <Label x={w - 14} y={158} size={24} color={wrongPrev ? c.red : c.blue} anchor="end">
+              {i ? original[i - 1] : "0000"}
+            </Label>
+            <rect x={8} y={176} width={n(w - 16)} height={40} rx={9} fill={color} fillOpacity={0.2} />
+            <Label x={14} y={204} size={22} color={c.ink} opacity={0.7}>
+              its own
+            </Label>
+            <Label x={w - 14} y={204} size={24} color={color} anchor="end">
+              {hashes[i]}
             </Label>
           </g>
         );
       })}
-      {/* the machine */}
-      <path d={`M${n(W * 0.2)} ${n(machine[1])}H${n(machine[0] - 78)}M${n(machine[0] + 80)} ${n(machine[1])}H${n(bx - 12)}`} stroke={c.ink} strokeWidth={3} strokeDasharray="3 10" strokeLinecap="round" opacity={0.4} />
-      <g transform={`translate(${n(machine[0] + (inside ? Math.sin(t * 46) * 2 : 0))} ${n(machine[1])})`}>
-        <rect x={-76} y={-72} width={152} height={144} rx={20} fill={c.bg} />
-        <rect x={-76} y={-72} width={152} height={144} rx={20} fill={c.accent} fillOpacity={0.14} stroke={c.accent} strokeWidth={4} />
-        {gear(-22, 4, 20, 1)}
-        {gear(23, -14, 15, -1.34)}
-        {gear(21, 30, 12, -1.6)}
+      <Label x={W / 2} y={60} size={31} color={forged ? c.red : c.green} anchor="middle">
+        {!forged ? "Every block carries the fingerprint of the one before" : spread < 0.3 ? "Someone changes an old payment…" : "The fingerprint no longer matches: everyone can tell"}
+      </Label>
+      <Label x={W / 2} y={H - 58} size={26} color={c.ink} anchor="middle">
+        {forged && spread > 0.3 ? `block 3 expects ${original[1]}, but block 2 is now ${hashes[1]}` : "a fingerprint changes completely if anything in the block changes"}
+      </Label>
+      <Label x={W / 2} y={H - 24} size={24} color={c.ink} anchor="middle" opacity={0.7}>
+        to hide it, you’d have to redo every block after it, faster than everyone else
+      </Label>
+    </>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+
+const SURE = [0.34, 0.58, 0.8, 0.94];
+
+/** Guess, see how wrong it was, pass the blame back, adjust. Then again, a few million times. */
+export const backprop: Sim = (s) => {
+  const { W, H, c, t } = s;
+  const each = 4.2;
+  const all = SURE.length;
+  const clock = s.scrub !== null ? s.scrub * (all - 0.001) : s.still ? 1.75 : (t / each) % all;
+  const round = Math.floor(clock);
+  const u = clock - round;
+  const phase = u < 0.32 ? 0 : u < 0.52 ? 1 : u < 0.88 ? 2 : 3;
+  const forward = clamp01(u / 0.3);
+  const back = clamp01((u - 0.52) / 0.36);
+  // The connections change as the blame passes them.
+  const learned = (round + smooth(back)) / all;
+  const layers = [3, 4, 2];
+  const xs = [W * 0.25, W * 0.45, W * 0.65];
+  const at = (l: number, i: number): Pt => [xs[l], 214 + (i - (layers[l] - 1) / 2) * [92, 76, 122][l]];
+  const weight = (l: number, a: number, b: number) => {
+    const start = Math.sin(a * 7.3 + b * 3.1 + l * 5.7) * 0.9;
+    const goal = l ? (b === 0 ? 1 : -1) * (a < 2 ? 1 : -0.7) : (a < 2 ? 1 : -1) * (b < 2 ? 1 : -0.8);
+    return lerp(start, goal, learned);
+  };
+  const sure = lerp(round ? SURE[round - 1] : 0.5, SURE[round], smooth((u - 0.22) / 0.12));
+  const wrong = 1 - SURE[round];
+  const bx = W * 0.65 + 40;
+  const bw = W - bx - 26;
+  const head = ["1. Make a guess", `2. It’s a cat, so that was ${Math.round(wrong * 100)}% wrong`, "3. Pass the blame back, and adjust", "…and try again"][phase];
+  const tone = [c.blue, c.red, c.purple, c.green][phase];
+  return (
+    <>
+      {/* the picture it's looking at */}
+      <rect x={22} y={150} width={n(W * 0.25 - 76)} height={128} rx={12} fill={c.bg} stroke={c.ink} strokeWidth={3.4} />
+      <g transform={`translate(${n(22 + (W * 0.25 - 76) / 2)} 220)`}>
+        <path d="M-38 -10L-36 -46L-14 -30H14L36 -46L38 -10Q38 36 0 36Q-38 36 -38 -10Z" fill="#fb923c" stroke="#1f2937" strokeWidth={3.4} strokeLinejoin="round" />
+        <circle cx={-15} cy={-4} r={5} fill="#1f2937" />
+        <circle cx={15} cy={-4} r={5} fill="#1f2937" />
+        <path d="M-4 8H4L0 13ZM0 13Q-6 21 -12 16M0 13Q6 21 12 16M-22 10L-46 6M-22 15L-45 18M22 10L46 6M22 15L45 18" fill="none" stroke="#1f2937" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
       </g>
-      <Label x={machine[0]} y={machine[1] - 88} size={26} color={c.accent} anchor="middle">
-        hash function
-      </Label>
-      {u > 0.42 && time > 0.3 && (
-        <Label x={machine[0]} y={machine[1] + 112} size={34} color={c.ink} anchor="middle">
-          {active} → {code}
-        </Label>
+      {[0, 1, 2].map((i) => (
+        <line key={i} x1={n(W * 0.25 - 50)} y1={214} x2={n(at(0, i)[0] - 20)} y2={n(at(0, i)[1])} stroke={c.ink} strokeWidth={2.4} strokeDasharray="3 8" strokeLinecap="round" opacity={0.4} />
+      ))}
+      {[0, 1].map((l) =>
+        Array.from({ length: layers[l] }, (_, a) =>
+          Array.from({ length: layers[l + 1] }, (_, b) => {
+            const [p, q] = [at(l, a), at(l + 1, b)];
+            const w = weight(l, a, b);
+            // Signals run forward through the layers one after the other; the blame runs back.
+            const f = forward * 2 - l;
+            const r = back * 2 - (1 - l);
+            const color = w > 0 ? c.blue : c.orange;
+            return (
+              <g key={`${l}${a}${b}`}>
+                <line x1={n(p[0])} y1={n(p[1])} x2={n(q[0])} y2={n(q[1])} stroke={phase === 2 && r > 0 && r < 1 ? c.purple : color} strokeWidth={n(1.2 + Math.abs(w) * 5.4)} strokeLinecap="round" opacity={n(0.3 + Math.abs(w) * 0.35)} />
+                {phase === 0 && f > 0 && f < 1 && <circle cx={n(lerp(p[0], q[0], smooth(f)))} cy={n(lerp(p[1], q[1], smooth(f)))} r={5.5} fill="#fff" stroke={c.blue} strokeWidth={3} />}
+                {phase === 2 && r > 0 && r < 1 && <circle cx={n(lerp(q[0], p[0], smooth(r)))} cy={n(lerp(q[1], p[1], smooth(r)))} r={5.5} fill="#fff" stroke={c.purple} strokeWidth={3} />}
+              </g>
+            );
+          }),
+        ),
       )}
-      {/* names waiting, on their way, and in their boxes */}
-      {keys.map((key, i) => {
-        const start: Pt = [W * 0.115, 92 + i * ((H - 130) / keys.length)];
-        const begun = time - 0.3 - i * each;
-        if (begun < 0) return <g key={key}>{card(...start, key, c.blue)}</g>;
-        if (begun >= each) {
-          const hit = looking && key === wanted && u > 0.94;
-          return <g key={key}>{card(...seat(i), key, hit ? c.green : c.blue, hit ? 1.1 + 0.04 * Math.sin(t * 7) : 1)}</g>;
-        }
-        if (inside) return null;
-        const p = travel(start, seat(i));
-        return <g key={key}>{card(p.x, p.y, key, c.orange, p.k)}</g>;
-      })}
-      {looking && (() => {
-        const start: Pt = [W * 0.115, H * 0.47];
-        const p = travel(start, [bx - 4, seat(keys.indexOf(wanted))[1]]);
+      {layers.map((count, l) =>
+        Array.from({ length: count }, (_, i) => {
+          const [x, y] = at(l, i);
+          const lit = phase === 0 ? clamp01(1 - Math.abs(forward * 2 - l) * 2.2) : phase === 2 ? clamp01(1 - Math.abs(back * 2 - (2 - l)) * 2.2) : l === 2 && phase === 1 ? 0.6 + 0.4 * Math.sin(t * 9) : 0;
+          return (
+            <g key={`${l}${i}`} transform={`translate(${n(x)} ${n(y)})`}>
+              {lit > 0.05 && <circle r={n(22 + lit * 12)} fill={tone} opacity={n(lit * 0.3)} />}
+              <circle r={20} fill={c.bg} stroke={lit > 0.3 ? tone : c.ink} strokeWidth={4} />
+              <circle r={8} fill={lit > 0.3 ? tone : c.ink} opacity={lit > 0.3 ? 1 : 0.35} />
+            </g>
+          );
+        }),
+      )}
+      {(["cat", "dog"] as const).map((name, i) => {
+        const y = at(2, i)[1];
+        const v = i ? 1 - sure : sure;
+        const color = i ? c.orange : c.blue;
         return (
-          <>
-            <Label x={start[0]} y={start[1] - 48} size={27} color={c.green} anchor="middle">
-              where’s {wanted}?
+          <g key={name}>
+            <Label x={bx} y={y - 12} size={30} color={color}>
+              {name}
             </Label>
-            {u < 0.34 && card(p.x, p.y, wanted, c.green, p.k)}
-            {u >= 0.62 && u < 0.98 && <Spark x={p.x} y={p.y} r={9} color={c.green} />}
-          </>
+            <Label x={bx + bw} y={y - 12} size={30} color={color} anchor="end">
+              {Math.round(v * 100)}%
+            </Label>
+            <rect x={n(bx)} y={n(y)} width={n(bw)} height={16} rx={8} fill={c.ink} opacity={0.12} />
+            <rect x={n(bx)} y={n(y)} width={n(Math.max(16, bw * v))} height={16} rx={8} fill={color} />
+          </g>
         );
-      })()}
-      <Label x={W * 0.33} y={H - 20} size={25} color={looking && u > 0.94 ? c.green : c.ink} anchor="middle" opacity={0.9}>
-        {looking ? (u > 0.94 ? "found at once: no searching" : "the same sum gives the same box") : "a small sum turns each name into a box number"}
+      })}
+      <Label x={W / 2} y={52} size={33} color={tone} anchor="middle">
+        {head}
       </Label>
+      {/* getting better */}
+      <Label x={W * 0.25 - 20} y={H - 32} size={25} color={c.ink} anchor="end" opacity={0.8}>
+        error each time:
+      </Label>
+      {SURE.map((v, i) => {
+        const on = i < round || (i === round && u > 0.34);
+        const x = lerp(W * 0.31, W * 0.86, i / (all - 1));
+        return (
+          <g key={v} opacity={on ? 1 : 0.22}>
+            <rect x={n(x - 38)} y={n(H - 22 - 70 * (1 - v))} width={76} height={n(70 * (1 - v))} rx={5} fill={c.red} opacity={i === round ? 0.9 : 0.5} />
+            <Label x={x} y={H - 30 - 70 * (1 - v)} size={24} color={c.red} anchor="middle">
+              {Math.round((1 - v) * 100)}%
+            </Label>
+          </g>
+        );
+      })}
     </>
   );
 };

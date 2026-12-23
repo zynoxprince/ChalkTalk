@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { fmt } from "@/lib/player/format";
 import { PLAYBACK_RATES, type LessonPlayer, type PlayerState } from "@/lib/player/player";
 import { usePlayhead } from "@/lib/player/usePlayback";
 import type { BoardTheme } from "@/lib/board/themes";
@@ -11,11 +12,6 @@ export interface Chapter {
   start: number;
   pending?: boolean;
 }
-
-export const fmt = (s: number) => {
-  const v = Math.max(0, Math.floor(s));
-  return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
-};
 
 interface ControlsProps {
   /** Whose playhead to follow. */

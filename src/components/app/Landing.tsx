@@ -3,9 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { GitHubMark, Icon } from "@/components/ui/Icon";
-import { fmt } from "@/components/player/Controls";
+import { fmt } from "@/lib/player/format";
 import { BOARD_THEMES, THEME_ORDER, type BoardTheme } from "@/lib/board/themes";
-import { LEVELS, type Level } from "@/lib/lesson/schema";
+import { LEVELS, type Level } from "@/lib/lesson/vocabulary";
 import type { SampleInfo } from "@/lib/lesson/saved";
 import { LandingPreview } from "./LandingPreview";
 import { Logo } from "./Logo";
@@ -46,7 +46,7 @@ export function Landing({ initialTopic = "", samples, recent = [], theme = "pape
   const themeLabel = (BOARD_THEMES[theme] ?? BOARD_THEMES.paper).label;
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="landing flex min-h-dvh flex-col">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6 sm:py-4">
         <Logo />
         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -131,6 +131,7 @@ export function Landing({ initialTopic = "", samples, recent = [], theme = "pape
           <div className="flex items-center gap-1.5 rounded-2xl border border-black/15 bg-white p-1.5 pl-3 shadow-[0_8px_30px_-12px_rgb(0_0_0/0.25)] transition focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/15 sm:gap-2 sm:p-2 sm:pl-4">
             <Icon name="sparkles" className="size-4 shrink-0 text-accent sm:size-5" />
             <input
+              name="topic"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
               maxLength={160}
